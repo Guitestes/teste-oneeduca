@@ -161,9 +161,13 @@ export interface Notification {
   userId: string;
   title: string;
   message: string;
-  type: 'course_approved' | 'course_rejected' | 'new_enrollment' | 'forum_message' | 'quiz_completed';
-  read: boolean;
+  type: string;
+  isRead: boolean;
   createdAt: string;
+  readAt?: string;
+  link?: string;
+  relatedId?: string;
+  relatedType?: string;
 }
 
 export interface ProfessorStats {

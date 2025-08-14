@@ -1,5 +1,7 @@
-import { supabase } from '../lib/supabase';
+import { supabase } from '@/integrations/supabase/client';
 import { Notification } from '../types/professor';
+
+export type { Notification };
 
 export const notificationService = {
   // Criar uma nova notificação

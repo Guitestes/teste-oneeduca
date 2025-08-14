@@ -46,6 +46,12 @@ export const RequestDetailsModal = ({ request, isOpen, onClose, onUpdate }) => {
     try {
       await requestService.updateRequest(request.id, { status: newStatus });
       toast.success("Status da solicitação atualizado");
+
+      // Se o status for 'Resolvido' e o tipo for 'Trancamento', execute a ação
+      if (newStatus === 'resolved' && request.request_type === 'Trancamento') {
+        await requestService.executeAction(request.id);
+      }
+
       onUpdate();
     } catch (e) {
       // service handles toast

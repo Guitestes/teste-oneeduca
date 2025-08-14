@@ -77,6 +77,15 @@ const AdminReports = () => {
           }
           data = await reportService.getStudentAttendanceSummary(selectedClass);
           break;
+        case 'retention_by_cohort':
+          data = await reportService.getRetentionByCohort();
+          break;
+        case 'student_risk_profile':
+          if (!selectedClass) {
+            throw new Error("Por favor, selecione uma turma para este relatório.");
+          }
+          data = await reportService.getStudentRiskProfile(selectedClass);
+          break;
         // Other cases will be added here
         default:
           // A simple RPC call for other existing reports as a placeholder
@@ -117,12 +126,14 @@ const AdminReports = () => {
                 <SelectItem value="document_issuance_summary">Quantitativo de Documentos</SelectItem>
                 <SelectItem value="dropouts">Relatório de Evasão</SelectItem>
                 <SelectItem value="attendance_list">Relatório de Frequência</SelectItem>
+                <SelectItem value="retention_by_cohort">Relatório de Retenção (Cohort)</SelectItem>
+                <SelectItem value="student_risk_profile">Análise de Risco de Evasão</SelectItem>
                 <SelectItem value="document_lifecycle">Lifecycle de Documentos</SelectItem>
               </SelectContent>
             </Select>
           </div>
 
-          {(selectedReport === 'dropouts' || selectedReport === 'students_per_class' || selectedReport === 'attendance_list') && (
+          {(selectedReport === 'dropouts' || selectedReport === 'students_per_class' || selectedReport === 'attendance_list' || selectedReport === 'student_risk_profile') && (
             <div className="grid gap-2">
               <Label htmlFor="class-select">Turma</Label>
               <Select onValueChange={setSelectedClass} disabled={classes.length === 0}>
