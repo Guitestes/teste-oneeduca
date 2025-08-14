@@ -1,17 +1,19 @@
 import { useState, useEffect } from 'react';
-import { Card } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogTrigger, DialogContent } from "@/components/ui/dialog";
-import { Plus } from "lucide-react";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { Plus, ArrowLeft } from "lucide-react";
 import { serviceProviderService, ServiceProvider } from '@/services/serviceProviderService';
 import ServiceProvidersTable from '@/components/admin/service-providers/ServiceProvidersTable';
 import ServiceProviderForm from '@/components/admin/service-providers/ServiceProviderForm';
+import ContractsManager from '@/components/admin/service-providers/ContractsManager';
 
 const AdminServiceProviders = () => {
   const [providers, setProviders] = useState<ServiceProvider[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<ServiceProvider | undefined>(undefined);
+  const [selectedProvider, setSelectedProvider] = useState<ServiceProvider | null>(null);
 
   const fetchProviders = async () => {
     setIsLoading(true);
@@ -43,12 +45,38 @@ const AdminServiceProviders = () => {
   const handleDelete = async (id: string) => {
     await serviceProviderService.deleteServiceProvider(id);
     fetchProviders();
+    if (selectedProvider?.id === id) {
+      setSelectedProvider(null);
+    }
   };
+
+  const handleSelectProvider = (provider: ServiceProvider) => {
+    setSelectedProvider(provider);
+  };
+
+  if (selectedProvider) {
+    return (
+      <div className="space-y-6">
+        <Button variant="outline" onClick={() => setSelectedProvider(null)}>
+          <ArrowLeft className="h-4 w-4 mr-2" />
+          Voltar para a Lista
+        </Button>
+        <Card>
+          <CardHeader>
+            <CardTitle>{selectedProvider.name}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ContractsManager providerId={selectedProvider.id} />
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold tracking-tight">Service Providers</h1>
+        <h1 className="text-3xl font-bold tracking-tight">Prestadores de Serviço</h1>
         <Dialog open={isDialogOpen} onOpenChange={(open) => {
           setIsDialogOpen(open);
           if (!open) setEditingProvider(undefined);
@@ -56,7 +84,7 @@ const AdminServiceProviders = () => {
           <DialogTrigger asChild>
             <Button onClick={() => setIsDialogOpen(true)}>
               <Plus className="h-4 w-4 mr-2" />
-              New Provider
+              Novo Prestador
             </Button>
           </DialogTrigger>
           <ServiceProviderForm
@@ -68,12 +96,13 @@ const AdminServiceProviders = () => {
 
       <Card>
         {isLoading ? (
-          <p>Loading...</p>
+          <p>Carregando...</p>
         ) : (
           <ServiceProvidersTable
             providers={providers}
             onEdit={handleEdit}
             onDelete={handleDelete}
+            onSelect={handleSelectProvider}
           />
         )}
       </Card>

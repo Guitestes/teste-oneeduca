@@ -23,9 +23,11 @@ import Certificate from "./pages/Certificate";
 import CoursePlayer from "./pages/aluno/CoursePlayer";
 import MeusCertificados from "./pages/aluno/MeusCertificados";
 import MyDocuments from "./pages/aluno/MyDocuments";
+import NewRequest from "./pages/aluno/NewRequest";
 import VerifyDocument from "./pages/VerifyDocument";
 import QuizPage from "./pages/aluno/QuizPage";
 import AdminDashboard from "./pages/admin/AdminDashboard";
+import AdminRequests from "./pages/admin/AdminRequests";
 import AdminCourses from "./pages/admin/AdminCourses";
 import AdminModules from "./pages/admin/AdminModules";
 import AdminLessons from "./pages/admin/AdminLessons";
@@ -49,12 +51,14 @@ import ProfessorLessons from "./pages/professor/ProfessorLessons";
 import Forum from "./pages/professor/Forum";
 import ProfessorProfile from "./pages/professor/ProfessorProfile";
 import FichaControle from "./pages/professor/FichaControle";
+import ClassAttendance from "./pages/professor/ClassAttendance";
 import CourseApproval from "./pages/admin/CourseApproval";
 import QuizBuilder from "./pages/admin/QuizBuilder";
 import QuizResults from "./pages/admin/QuizResults";
 import AdminAnnouncements from "./pages/admin/AdminAnnouncements";
 import Calendar from "./pages/Calendar";
 import AdminClasses from "./pages/admin/AdminClasses";
+import ClassEnrollments from "./pages/admin/ClassEnrollments";
 import ClassEventManager from "./pages/admin/ClassEventManager";
 import FormBuilder from "./pages/admin/FormBuilder";
 import AdminServiceProviders from "./pages/admin/AdminServiceProviders";
@@ -117,6 +121,7 @@ const App = () => (
                 <Route path="/certificates/:certificateId" element={<Certificate />} />
                 <Route path="/aluno/certificado/:certificateId" element={<Certificate />} />
                 <Route path="/aluno/documentos" element={<MyDocuments />} />
+                <Route path="/aluno/new-request" element={<NewRequest />} />
                 <Route path="/calendar" element={<Calendar />} />
               </Route>
               
@@ -137,6 +142,7 @@ const App = () => (
                 <Route path="/professor/forum" element={<Forum />} />
                 <Route path="/professor/profile" element={<ProfessorProfile />} />
                 <Route path="/professor/ficha-controle" element={<FichaControle />} />
+                <Route path="/professor/attendance" element={<ClassAttendance />} />
               </Route>
               
               {/* Admin routes */}
@@ -157,11 +163,13 @@ const App = () => (
                 <Route path="/admin/module/:moduleId/quiz/results" element={<QuizResults />} />
                 <Route path="/admin/announcements" element={<AdminAnnouncements />} />
                 <Route path="/admin/course/:courseId/classes" element={<AdminClasses />} />
+                <Route path="/admin/classes/:classId/enrollments" element={<ClassEnrollments />} />
                 <Route path="/admin/class/:classId/events" element={<ClassEventManager />} />
                 <Route path="/admin/course/:courseId/form" element={<FormBuilder />} />
                 <Route path="/admin/reports" element={<AdminReports />} />
                 <Route path="/admin/service-providers" element={<AdminServiceProviders />} />
                 <Route path="/admin/financial" element={<AdminFinancial />} />
+                <Route path="/admin/requests" element={<AdminRequests />} />
                 <Route path="/admin/calendar" element={<AdminCalendar />} />
                 <Route path="/admin/rooms" element={<AdminRooms />} />
               </Route>
