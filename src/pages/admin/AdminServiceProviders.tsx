@@ -7,6 +7,8 @@ import { serviceProviderService, ServiceProvider } from '@/services/serviceProvi
 import ServiceProvidersTable from '@/components/admin/service-providers/ServiceProvidersTable';
 import ServiceProviderForm from '@/components/admin/service-providers/ServiceProviderForm';
 import ContractsManager from '@/components/admin/service-providers/ContractsManager';
+import PriceTableManager from '@/components/admin/service-providers/PriceTableManager';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const AdminServiceProviders = () => {
   const [providers, setProviders] = useState<ServiceProvider[]>([]);
@@ -61,14 +63,25 @@ const AdminServiceProviders = () => {
           <ArrowLeft className="h-4 w-4 mr-2" />
           Voltar para a Lista
         </Button>
-        <Card>
-          <CardHeader>
-            <CardTitle>{selectedProvider.name}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ContractsManager providerId={selectedProvider.id} />
-          </CardContent>
-        </Card>
+        <Tabs defaultValue="contracts">
+          <TabsList>
+            <TabsTrigger value="contracts">Contratos</TabsTrigger>
+            <TabsTrigger value="prices">Tabela de Preços</TabsTrigger>
+          </TabsList>
+          <TabsContent value="contracts">
+            <Card>
+              <CardHeader>
+                <CardTitle>Contratos de {selectedProvider.name}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ContractsManager providerId={selectedProvider.id!} />
+              </CardContent>
+            </Card>
+          </TabsContent>
+          <TabsContent value="prices">
+            <PriceTableManager providerId={selectedProvider.id!} />
+          </TabsContent>
+        </Tabs>
       </div>
     )
   }

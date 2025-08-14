@@ -13,6 +13,21 @@ export interface ServiceProvider {
   company_data?: any;
 }
 
+export interface PriceTableItem {
+  id?: string;
+  provider_id: string;
+  service_name: string;
+  price: number;
+  unit?: string;
+}
+
+export interface ProviderPerformance {
+  provider_id: string;
+  provider_name: string;
+  average_score: number;
+  total_contracts: number;
+}
+
 export const serviceProviderService = {
   async getServiceProviders(): Promise<ServiceProvider[]> {
     try {
@@ -107,5 +122,58 @@ export const serviceProviderService = {
     }
     toast.success('Evaluation updated successfully!');
     return true;
+  },
+
+  // Functions for managing price tables
+  async getPriceTableForProvider(providerId: string): Promise<PriceTableItem[]> {
+    const { data, error } = await supabase
+      .from('price_tables')
+      .select('*')
+      .eq('provider_id', providerId);
+    if (error) {
+      toast.error(`Failed to fetch price table: ${error.message}`);
+      return [];
+    }
+    return data || [];
+  },
+
+  async createPriceTableItem(item: Omit<PriceTableItem, 'id'>): Promise<boolean> {
+    const { error } = await supabase.from('price_tables').insert(item);
+    if (error) {
+      toast.error(`Failed to create price table item: ${error.message}`);
+      return false;
+    }
+    toast.success('Price table item created successfully!');
+    return true;
+  },
+
+  async updatePriceTableItem(id: string, item: Partial<PriceTableItem>): Promise<boolean> {
+    const { error } = await supabase.from('price_tables').update(item).eq('id', id);
+    if (error) {
+      toast.error(`Failed to update price table item: ${error.message}`);
+      return false;
+    }
+    toast.success('Price table item updated successfully!');
+    return true;
+  },
+
+  async deletePriceTableItem(id: string): Promise<boolean> {
+    const { error } = await supabase.from('price_tables').delete().eq('id', id);
+    if (error) {
+      toast.error(`Failed to delete price table item: ${error.message}`);
+      return false;
+    }
+    toast.success('Price table item deleted successfully!');
+    return true;
+  },
+
+  async getProviderPerformanceReport(): Promise<ProviderPerformance[]> {
+    const { data, error } = await supabase.rpc('get_provider_performance');
+    if (error) {
+      toast.error(`Failed to fetch performance report: ${error.message}`);
+      console.error('Error fetching performance report:', error);
+      return [];
+    }
+    return data || [];
   },
 };
