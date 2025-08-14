@@ -194,6 +194,7 @@ export const calendarService = {
       .from('calendar_events')
       .select(`
         *,
+        status,
         courses(title),
         classes(name)
       `)
