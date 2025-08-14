@@ -29,11 +29,26 @@ const FichaControle = () => {
           title: `${e.courses.title} - ${e.classes.name}`,
           start: e.startTime,
           end: e.endTime,
+          allDay: false,
+          extendedProps: {
+            status: e.status,
+          }
         })));
         setIsLoading(false);
       }).catch(() => setIsLoading(false));
     }
   }, [user]);
+
+  const getEventClassNames = (arg: any) => {
+    const status = arg.event.extendedProps.status;
+    if (status === 'completed') {
+      return 'fc-event-completed';
+    }
+    if (status === 'canceled') {
+      return 'fc-event-canceled';
+    }
+    return 'fc-event-scheduled';
+  };
 
   if (isLoading) {
     return <div>Loading...</div>;
@@ -48,6 +63,16 @@ const FichaControle = () => {
           <CardTitle>Minha Agenda</CardTitle>
         </CardHeader>
         <CardContent>
+          <div className="flex justify-end space-x-4 mb-4">
+            <div className="flex items-center">
+              <div className="w-4 h-4 rounded-full fc-event-scheduled mr-2"></div>
+              <span>Agendada</span>
+            </div>
+            <div className="flex items-center">
+              <div className="w-4 h-4 rounded-full fc-event-completed mr-2"></div>
+              <span>Concluída</span>
+            </div>
+          </div>
           <FullCalendar
             plugins={[dayGridPlugin, timeGridPlugin]}
             initialView="timeGridWeek"
@@ -57,6 +82,7 @@ const FichaControle = () => {
               right: 'dayGridMonth,timeGridWeek,timeGridDay'
             }}
             events={calendarEvents}
+            eventClassNames={getEventClassNames}
             height="auto"
           />
         </CardContent>
