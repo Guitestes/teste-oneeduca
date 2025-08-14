@@ -2,13 +2,33 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
 export const enrollmentService = {
-  async updateEnrollmentStatus(userId: string, courseId: string, status: string) {
+  async getEnrollmentsForClass(classId: string) {
+    try {
+      const { data, error } = await supabase
+        .from('enrollments')
+        .select(`
+          *,
+          profile:profiles(name, email)
+        `)
+        .eq('class_id', classId);
+
+      if (error) {
+        throw error;
+      }
+      return data;
+    } catch (error: any) {
+      console.error('Erro ao buscar matrículas da turma:', error);
+      toast.error(`Falha ao buscar matrículas: ${error.message}`);
+      return [];
+    }
+  },
+
+  async updateEnrollmentStatus(enrollmentId: string, status: string) {
     try {
       const { error } = await supabase
         .from('enrollments')
         .update({ status })
-        .eq('user_id', userId)
-        .eq('course_id', courseId);
+        .eq('id', enrollmentId);
 
       if (error) {
         throw error;

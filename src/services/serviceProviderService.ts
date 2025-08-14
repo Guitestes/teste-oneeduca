@@ -8,6 +8,9 @@ export interface ServiceProvider {
   email?: string;
   phone?: string;
   service_type: string;
+  service_category?: string;
+  service_subcategory?: string;
+  company_data?: any;
 }
 
 export const serviceProviderService = {
@@ -27,6 +30,10 @@ export const serviceProviderService = {
 
   async createServiceProvider(provider: ServiceProvider): Promise<boolean> {
     try {
+      // Ensure company_data is valid JSON if it's a string
+      if (typeof provider.company_data === 'string' && provider.company_data.trim()) {
+        provider.company_data = JSON.parse(provider.company_data);
+      }
       const { error } = await supabase
         .from('service_providers')
         .insert(provider);
@@ -42,6 +49,10 @@ export const serviceProviderService = {
 
   async updateServiceProvider(id: string, provider: ServiceProvider): Promise<boolean> {
     try {
+      // Ensure company_data is valid JSON if it's a string
+      if (typeof provider.company_data === 'string' && provider.company_data.trim()) {
+        provider.company_data = JSON.parse(provider.company_data);
+      }
       const { error } = await supabase
         .from('service_providers')
         .update(provider)
@@ -70,5 +81,31 @@ export const serviceProviderService = {
       toast.error(`Failed to delete service provider: ${error.message}`);
       return false;
     }
+  },
+
+  // Functions for managing contracts related to a provider
+  async getContractsForProvider(providerId: string) {
+    const { data, error } = await supabase
+      .from('contracts')
+      .select('*')
+      .eq('provider_id', providerId);
+    if (error) {
+      toast.error(`Failed to fetch contracts: ${error.message}`);
+      return [];
+    }
+    return data;
+  },
+
+  async updateContractEvaluation(contractId: string, evaluation: { evaluation_score?: number; evaluation_comments?: string }) {
+    const { error } = await supabase
+      .from('contracts')
+      .update(evaluation)
+      .eq('id', contractId);
+    if (error) {
+      toast.error(`Failed to update evaluation: ${error.message}`);
+      return false;
+    }
+    toast.success('Evaluation updated successfully!');
+    return true;
   },
 };

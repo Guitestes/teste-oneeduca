@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useNavigate } from 'react-router-dom'
 import { classService, courseService, profileService } from '@/services/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from 'sonner'
-import { Plus, Edit, Trash, Calendar as CalendarIcon } from 'lucide-react'
+import { Plus, Edit, Trash, Users as UsersIcon } from 'lucide-react'
 import type { Profile } from '@/types'
 import type { ClassWithDetails } from '@/services/classService'
 
@@ -171,6 +171,9 @@ const AdminClasses = () => {
                   <TableCell>{cls.startDate ? new Date(cls.startDate).toLocaleDateString() : '-'}</TableCell>
                   <TableCell>{cls.endDate ? new Date(cls.endDate).toLocaleDateString() : '-'}</TableCell>
                   <TableCell className="text-right space-x-2">
+                    <Button variant="outline" size="sm" onClick={() => navigate(`/admin/classes/${cls.id}/enrollments`)}>
+                      <UsersIcon className="h-4 w-4 mr-2" /> Alunos
+                    </Button>
                     <Button variant="outline" size="sm" onClick={() => handleEdit(cls)}>
                       <Edit className="h-4 w-4 mr-2" /> Editar
                     </Button>

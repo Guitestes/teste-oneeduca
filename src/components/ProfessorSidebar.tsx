@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
-import { BookOpen, GraduationCap, LayoutDashboard, MessageSquare, Clock, CheckCircle, Menu, X, User, ClipboardList } from "lucide-react";
+import { BookOpen, GraduationCap, LayoutDashboard, MessageSquare, Clock, CheckCircle, Menu, X, User, ClipboardList, ClipboardCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 
@@ -64,6 +64,11 @@ export const ProfessorSidebar = () => {
       title: "Ficha de Controle",
       icon: <ClipboardList size={20} />,
       href: "/professor/ficha-controle",
+    },
+    {
+      title: "Registro de Frequência",
+      icon: <ClipboardCheck size={20} />,
+      href: "/professor/attendance",
     },
   ];
 

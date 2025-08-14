@@ -179,6 +179,37 @@ export const calendarService = {
     if (error) throw error;
   },
 
+  async getEventsForProfessor(professorId: string): Promise<CalendarEvent[]> {
+    const { data: classes, error: classesError } = await supabase
+      .from('classes')
+      .select('id')
+      .eq('instructor_id', professorId);
+
+    if (classesError) throw classesError;
+    if (!classes || classes.length === 0) return [];
+
+    const classIds = classes.map(c => c.id);
+
+    const { data, error } = await supabase
+      .from('calendar_events')
+      .select(`
+        *,
+        courses(title),
+        classes(name)
+      `)
+      .in('class_id', classIds)
+      .order('start_time', { ascending: true });
+
+    if (error) throw error;
+    return data.map(e => ({
+      ...e,
+      startTime: e.start_time,
+      endTime: e.end_time,
+      courseName: e.courses?.title,
+      className: e.classes?.name,
+    }));
+  },
+
   // New methods for room scheduling features
   async getEventsForRoom(roomId: string, startDate?: string, endDate?: string): Promise<CalendarEvent[]> {
     let query = supabase

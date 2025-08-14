@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { ReportKey } from '@/components/admin/ReportFilters';
 import { ReportDataTable, ColumnDef } from './ReportDataTable';
 import { ReportChart } from './ReportChart';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Terminal } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import RetentionActionForm from '@/components/admin/retention/RetentionActionForm';
 
 interface ReportDisplayProps {
   reportKey: ReportKey | 'none';
@@ -36,6 +39,19 @@ const QuantitativeSummaryDisplay = ({ data }: { data: any }) => {
 
 
 export function ReportDisplay({ reportKey, data, isLoading, error }: ReportDisplayProps) {
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedStudent, setSelectedStudent] = useState(null);
+
+  const handleOpenModal = (student: any) => {
+    setSelectedStudent(student);
+    setIsModalOpen(true);
+  };
+
+  const handleCloseModal = () => {
+    setIsModalOpen(false);
+    setSelectedStudent(null);
+  };
+
   if (isLoading) {
     return (
       <div className="space-y-4">
@@ -100,6 +116,22 @@ export function ReportDisplay({ reportKey, data, isLoading, error }: ReportDispl
         return <ReportDataTable columns={gradeColumns} data={data} />;
 
       case 'dropouts':
+        const dropoutColumns: ColumnDef<any>[] = [
+          { accessorKey: 'profile.name', header: 'Nome do Aluno' },
+          { accessorKey: 'status', header: 'Status da Matrícula' },
+          { accessorKey: 'profile.email', header: 'Email' },
+          {
+            id: 'actions',
+            header: 'Ações',
+            cell: ({ row }) => (
+              <Button variant="outline" size="sm" onClick={() => handleOpenModal(row.original)}>
+                Registrar Ação
+              </Button>
+            ),
+          },
+        ];
+        return <ReportDataTable columns={dropoutColumns} data={data} />;
+
       case 'near_completion':
       case 'attendance_list':
         const attendanceColumns: ColumnDef<any>[] = [
@@ -134,5 +166,16 @@ export function ReportDisplay({ reportKey, data, isLoading, error }: ReportDispl
     }
   };
 
-  return <div className="p-1">{renderContent()}</div>;
+  return (
+    <div className="p-1">
+      {renderContent()}
+      {selectedStudent && (
+        <RetentionActionForm
+          student={selectedStudent}
+          isOpen={isModalOpen}
+          onClose={handleCloseModal}
+        />
+      )}
+    </div>
+  );
 }
