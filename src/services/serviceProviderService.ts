@@ -124,6 +124,36 @@ export const serviceProviderService = {
     return true;
   },
 
+  async createContract(contractData: any) {
+    const { error } = await supabase.from('contracts').insert(contractData);
+    if (error) {
+      toast.error(`Failed to create contract: ${error.message}`);
+      return null;
+    }
+    toast.success('Contract created successfully!');
+    return true;
+  },
+
+  async updateContract(contractId: string, contractData: any) {
+    const { error } = await supabase.from('contracts').update(contractData).eq('id', contractId);
+    if (error) {
+      toast.error(`Failed to update contract: ${error.message}`);
+      return null;
+    }
+    toast.success('Contract updated successfully!');
+    return true;
+  },
+
+  async deleteContract(contractId: string) {
+    const { error } = await supabase.from('contracts').delete().eq('id', contractId);
+    if (error) {
+      toast.error(`Failed to delete contract: ${error.message}`);
+      return false;
+    }
+    toast.success('Contract deleted successfully!');
+    return true;
+  },
+
   // Functions for managing price tables
   async getPriceTableForProvider(providerId: string): Promise<PriceTableItem[]> {
     const { data, error } = await supabase

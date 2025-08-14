@@ -57,9 +57,9 @@ const Sidebar = () => {
       href: "/aluno/documentos",
     },
     {
-      title: "Solicitações",
+      title: "Minhas Solicitações",
       icon: <FileQuestion size={20} />,
-      href: "/aluno/new-request",
+      href: "/aluno/my-requests",
     },
   ];
   

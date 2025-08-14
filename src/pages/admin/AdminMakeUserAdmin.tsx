@@ -1,75 +1,131 @@
-
-import { useState } from "react";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { useState, useEffect, useMemo } from "react";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { userService } from "@/services/api";
-import { useNavigate } from "react-router-dom";
+import { userService } from "@/services/userService";
 
-const AdminMakeUserAdmin = () => {
-  const [email, setEmail] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const navigate = useNavigate();
+interface UserWithRoles {
+  id: string;
+  name: string;
+  email: string;
+  is_admin: boolean;
+  is_professor: boolean;
+}
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!email) {
-      toast.error("Por favor, informe um endereço de email");
-      return;
-    }
+const AdminRoleManager = () => {
+  const [users, setUsers] = useState<UserWithRoles[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [searchTerm, setSearchTerm] = useState("");
 
+  const fetchUsers = async () => {
     setIsLoading(true);
     try {
-      await userService.updateUserRoleByEmail(email, "admin");
-      toast.success(`Usuário ${email} definido como administrador com sucesso!`);
-      setEmail("");
-      // Redirect to the users page after successful operation
-      navigate("/admin/users");
-    } catch (error: any) {
-      console.error("Error making user admin:", error);
-      toast.error(`Erro ao definir usuário como administrador: ${error.message}`);
+      const usersData = await userService.getUsersWithRoles();
+      setUsers(usersData);
+    } catch (error) {
+      toast.error("Failed to load users.");
     } finally {
       setIsLoading(false);
     }
   };
 
+  useEffect(() => {
+    fetchUsers();
+  }, []);
+
+  const handleRoleChange = async (userId: string, role: 'admin' | 'professor', enabled: boolean) => {
+    const originalUsers = [...users];
+
+    // Optimistically update UI
+    const updatedUsers = users.map(u =>
+      u.id === userId ? { ...u, [role === 'admin' ? 'is_admin' : 'is_professor']: enabled } : u
+    );
+    setUsers(updatedUsers);
+
+    const userToUpdate = updatedUsers.find(u => u.id === userId);
+    if (!userToUpdate) return;
+
+    try {
+      await userService.setUserRoles(userId, userToUpdate.is_admin, userToUpdate.is_professor);
+      toast.success(`Roles for ${userToUpdate.name} updated successfully!`);
+    } catch (error: any) {
+      toast.error(`Error updating roles: ${error.message}`);
+      // Revert UI on error
+      setUsers(originalUsers);
+    }
+  };
+
+  const filteredUsers = useMemo(() =>
+    users.filter(user =>
+      user.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      user.email.toLowerCase().includes(searchTerm.toLowerCase())
+    ), [users, searchTerm]);
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold tracking-tight">Definir Administrador</h1>
-      </div>
-
       <Card>
-        <form onSubmit={handleSubmit}>
-          <CardHeader>
-            <CardTitle>Tornar usuário administrador</CardTitle>
-            <CardDescription>
-              Digite o email do usuário que você deseja tornar administrador da plataforma.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="email">Email do usuário</Label>
-              <Input
-                id="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="email@exemplo.com"
-                required
-              />
-            </div>
-          </CardContent>
-          <CardFooter className="flex justify-end">
-            <Button type="submit" disabled={isLoading}>
-              {isLoading ? "Processando..." : "Tornar administrador"}
-            </Button>
-          </CardFooter>
-        </form>
+        <CardHeader>
+          <CardTitle>Gerenciador de Funções</CardTitle>
+          <CardDescription>
+            Atribua ou remova as funções de Administrador e Professor para os usuários da plataforma.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="mb-4">
+            <Label htmlFor="search-user">Filtrar por nome ou email</Label>
+            <Input
+              id="search-user"
+              placeholder="Digite para buscar..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+          <div className="border rounded-md">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Usuário</TableHead>
+                  <TableHead className="text-center">Professor</TableHead>
+                  <TableHead className="text-center">Admin</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoading ? (
+                  <TableRow><TableCell colSpan={3} className="text-center">Carregando...</TableCell></TableRow>
+                ) : filteredUsers.length > 0 ? filteredUsers.map(user => (
+                  <TableRow key={user.id}>
+                    <TableCell>
+                      <div className="font-medium">{user.name}</div>
+                      <div className="text-sm text-muted-foreground">{user.email}</div>
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <Switch
+                        checked={user.is_professor}
+                        onCheckedChange={(checked) => handleRoleChange(user.id, 'professor', checked)}
+                        aria-label={`Toggle professor role for ${user.name}`}
+                      />
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <Switch
+                        checked={user.is_admin}
+                        onCheckedChange={(checked) => handleRoleChange(user.id, 'admin', checked)}
+                        aria-label={`Toggle admin role for ${user.name}`}
+                      />
+                    </TableCell>
+                  </TableRow>
+                )) : (
+                  <TableRow><TableCell colSpan={3} className="text-center">Nenhum usuário encontrado.</TableCell></TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
       </Card>
     </div>
   );
 };
 
-export default AdminMakeUserAdmin;
+export default AdminRoleManager;

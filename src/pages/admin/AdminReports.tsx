@@ -45,6 +45,15 @@ const AdminReports = () => {
     fetchClasses();
   }, []);
 
+  const reportFunctionMap: { [key in ReportKey]?: string } = {
+    quantitative_summary: 'reports.get_quantitative_summary',
+    enrollment_by_role: 'reports.get_enrollment_by_role',
+    students_per_class: 'reports.get_students_per_class',
+    final_grades: 'reports.get_final_grades',
+    document_issuance_summary: 'reports.get_document_issuance_summary',
+    // dropouts use the students_per_class function with a filter
+  };
+
   const handleGenerateReport = async () => {
     if (selectedReport === 'none') {
       setError("Por favor, selecione um tipo de relatório.");
@@ -56,7 +65,9 @@ const AdminReports = () => {
 
     try {
       let data;
-      const params = {}; // Will be populated with filters later
+      // Default date range for reports that need it, can be replaced by date pickers later
+      const defaultStartDate = '2000-01-01';
+      const defaultEndDate = new Date().toISOString().split('T')[0];
 
       switch (selectedReport) {
         case 'document_issuance_summary':
@@ -66,36 +77,66 @@ const AdminReports = () => {
           data = await reportService.getDocumentIssuanceSummary(null, null, selectedDocStatus);
           break;
         case 'dropouts':
-          if (!selectedClass) {
-            throw new Error("Por favor, selecione uma turma para este relatório.");
-          }
+          if (!selectedClass) throw new Error("Por favor, selecione uma turma para este relatório.");
           data = await reportService.getStudentsPerClass(selectedClass, 'evadidos');
           break;
         case 'attendance_list':
-          if (!selectedClass) {
-            throw new Error("Por favor, selecione uma turma para este relatório.");
-          }
+          if (!selectedClass) throw new Error("Por favor, selecione uma turma para este relatório.");
           data = await reportService.getStudentAttendanceSummary(selectedClass);
           break;
         case 'retention_by_cohort':
           data = await reportService.getRetentionByCohort();
           break;
         case 'student_risk_profile':
-          if (!selectedClass) {
-            throw new Error("Por favor, selecione uma turma para este relatório.");
-          }
+          if (!selectedClass) throw new Error("Por favor, selecione uma turma para este relatório.");
           data = await reportService.getStudentRiskProfile(selectedClass);
           break;
-        // Other cases will be added here
-        default:
-          // A simple RPC call for other existing reports as a placeholder
-          const { data: rpcData, error: rpcError } = await supabase.rpc(selectedReport, params);
+
+        // Cases for direct RPC calls that were failing
+        case 'quantitative_summary': {
+          const { data: rpcData, error: rpcError } = await supabase.rpc('reports.get_quantitative_summary', {
+            start_date_param: defaultStartDate,
+            end_date_param: defaultEndDate,
+          });
           if (rpcError) throw rpcError;
           data = rpcData;
+          break;
+        }
+        case 'enrollment_by_role': {
+           const { data: rpcData, error: rpcError } = await supabase.rpc('reports.get_enrollment_by_role', {
+            start_date_param: defaultStartDate,
+            end_date_param: defaultEndDate,
+          });
+          if (rpcError) throw rpcError;
+          data = rpcData;
+          break;
+        }
+        case 'students_per_class': {
+          if (!selectedClass) throw new Error("Por favor, selecione uma turma para este relatório.");
+           const { data: rpcData, error: rpcError } = await supabase.rpc('reports.get_students_per_class', {
+            class_id_param: selectedClass,
+            status_param: 'todos',
+          });
+          if (rpcError) throw rpcError;
+          data = rpcData;
+          break;
+        }
+        case 'final_grades': {
+           const { data: rpcData, error: rpcError } = await supabase.rpc('reports.get_final_grades', {
+            class_id_param: selectedClass,
+          });
+          if (rpcError) throw rpcError;
+          data = rpcData;
+          break;
+        }
+
+        default:
+          setError(`Relatório "${selectedReport}" não implementado.`);
           break;
       }
       setReportData(data);
     } catch (err: any) {
+      console.error("Error generating report:", err);
       setError(err.message || 'Ocorreu um erro ao gerar o relatório.');
     } finally {
       setIsLoading(false);

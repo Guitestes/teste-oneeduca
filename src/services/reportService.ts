@@ -2,7 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 
 export const reportService = {
   async getDocumentIssuanceSummary(startDate: string | null, endDate: string | null, status: string | null) {
-    const { data, error } = await supabase.rpc('get_document_issuance_summary', {
+    const { data, error } = await supabase.rpc('reports.get_document_issuance_summary', {
       start_date_param: startDate,
       end_date_param: endDate,
       status_param: status,
@@ -17,7 +17,7 @@ export const reportService = {
   },
 
   async getStudentsPerClass(classId: string, status: string) {
-    const { data, error } = await supabase.rpc('get_students_per_class', {
+    const { data, error } = await supabase.rpc('reports.get_students_per_class', {
       class_id_param: classId,
       status_param: status,
     });
@@ -31,7 +31,7 @@ export const reportService = {
   },
 
   async getStudentAttendanceSummary(classId: string) {
-    const { data, error } = await supabase.rpc('get_student_attendance_summary', {
+    const { data, error } = await supabase.rpc('reports.get_student_attendance_summary', {
       class_id_param: classId,
     });
 
@@ -44,7 +44,7 @@ export const reportService = {
   },
 
   async getRetentionByCohort() {
-    const { data, error } = await supabase.rpc('get_retention_by_cohort');
+    const { data, error } = await supabase.rpc('reports.get_retention_by_cohort');
 
     if (error) {
       console.error('Error fetching retention by cohort:', error);
@@ -55,7 +55,7 @@ export const reportService = {
   },
 
   async getStudentRiskProfile(classId: string) {
-    const { data, error } = await supabase.rpc('get_student_risk_profile', {
+    const { data, error } = await supabase.rpc('reports.get_student_risk_profile', {
       p_class_id: classId,
     });
 

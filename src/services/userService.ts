@@ -503,5 +503,27 @@ export const userService = {
   // Original method kept for backwards compatibility
   async getAllUsers(): Promise<User[]> {
     return this.getUsers();
+  },
+
+  async getUsersWithRoles(): Promise<{ id: string, name: string, email: string, is_admin: boolean, is_professor: boolean }[]> {
+    const { data, error } = await supabase.rpc('get_users_with_roles');
+    if (error) {
+      toast.error(`Failed to fetch users with roles: ${error.message}`);
+      throw error;
+    }
+    return data;
+  },
+
+  async setUserRoles(userId: string, isAdmin: boolean, isProfessor: boolean): Promise<void> {
+    const { error } = await supabase.rpc('set_user_roles', {
+      target_user_id: userId,
+      make_admin: isAdmin,
+      make_professor: isProfessor,
+    });
+
+    if (error) {
+      toast.error(`Failed to update roles: ${error.message}`);
+      throw error;
+    }
   }
 };

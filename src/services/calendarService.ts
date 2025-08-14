@@ -2,19 +2,13 @@ import { supabase } from '@/integrations/supabase/client';
 import { CalendarEvent } from '@/types';
 
 export const calendarService = {
-  async createEvent(eventData: Omit<CalendarEvent, 'id'>): Promise<CalendarEvent> {
+  async createEvent(eventData: Partial<Omit<CalendarEvent, 'id'>>): Promise<CalendarEvent> {
     // Validate required fields
-    if (!eventData.title?.trim()) {
-      throw new Error('Title is required');
-    }
-    if (!eventData.startTime) {
-      throw new Error('Start time is required');
-    }
-    if (!eventData.endTime) {
-      throw new Error('End time is required');
-    }
-    if (!eventData.classId) {
-      throw new Error('Class ID is required');
+    if (!eventData.title?.trim()) throw new Error('Title is required');
+    if (!eventData.startTime) throw new Error('Start time is required');
+    if (!eventData.endTime) throw new Error('End time is required');
+    if (!eventData.courseId && !eventData.classId && !eventData.userId) {
+      throw new Error('A target (Course, Class, or User) is required.');
     }
 
     // Validate time order
@@ -25,7 +19,8 @@ export const calendarService = {
     const { data, error } = await supabase
       .from('calendar_events')
       .insert({
-        class_id: eventData.classId,
+        user_id: eventData.userId || null,
+        class_id: eventData.classId || null,
         course_id: eventData.courseId || null,
         module_id: eventData.moduleId || null,
         room_id: eventData.roomId || null,
@@ -177,6 +172,17 @@ export const calendarService = {
       .eq('id', eventId);
 
     if (error) throw error;
+  },
+
+  async getEventTargetsForCourse(courseId: string): Promise<{ target_id: string, target_name: string, target_type: 'class' | 'student' }[]> {
+    const { data, error } = await supabase.rpc('get_event_targets_for_course', {
+      p_course_id: courseId,
+    });
+    if (error) {
+      console.error('Error fetching event targets:', error);
+      throw new Error('Failed to fetch event targets.');
+    }
+    return data;
   },
 
   async getEventsForProfessor(professorId: string): Promise<CalendarEvent[]> {
