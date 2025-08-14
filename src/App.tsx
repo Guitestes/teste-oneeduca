@@ -64,6 +64,7 @@ import FormBuilder from "./pages/admin/FormBuilder";
 import AdminServiceProviders from "./pages/admin/AdminServiceProviders";
 import AdminFinancial from "./pages/admin/AdminFinancial";
 import AdminReports from "./pages/admin/AdminReports";
+import AdminProviderReports from "./pages/admin/AdminProviderReports";
 import NotFound from "./pages/NotFound";
 import AdminCalendar from "./pages/admin/AdminCalendar";
 import AdminRooms from "./pages/admin/AdminRooms";
@@ -167,6 +168,7 @@ const App = () => (
                 <Route path="/admin/class/:classId/events" element={<ClassEventManager />} />
                 <Route path="/admin/course/:courseId/form" element={<FormBuilder />} />
                 <Route path="/admin/reports" element={<AdminReports />} />
+                <Route path="/admin/provider-reports" element={<AdminProviderReports />} />
                 <Route path="/admin/service-providers" element={<AdminServiceProviders />} />
                 <Route path="/admin/financial" element={<AdminFinancial />} />
                 <Route path="/admin/requests" element={<AdminRequests />} />

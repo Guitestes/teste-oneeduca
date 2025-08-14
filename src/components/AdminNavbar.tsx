@@ -13,6 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { Link } from "react-router-dom";
 import ThemeToggle from "./ThemeToggle";
+import NotificationBell from "./ui/NotificationBell";
 import { LogOut, User as UserIcon, ChevronDown } from "lucide-react";
 import { User } from "@/types";
 
@@ -31,6 +32,7 @@ const AdminNavbar = () => {
         
         <div className="flex items-center gap-2 md:gap-4">
           <ThemeToggle />
+          <NotificationBell />
           {user && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
