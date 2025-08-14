@@ -35,9 +35,16 @@ const NotificationBell = () => {
   };
 
   const getNotificationLink = (notification: Notification) => {
+    // If a direct link is provided in the notification, use it.
+    if (notification.link) {
+      return notification.link;
+    }
+
+    // Fallback logic for older or different notification types.
     if (notification.relatedType === 'contract') {
       return '/admin/service-providers';
     }
+    // A sensible default if no link is found.
     return '/';
   }
 

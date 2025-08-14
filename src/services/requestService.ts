@@ -96,5 +96,18 @@ export const requestService = {
       throw error;
     }
     return data[0];
+  },
+
+  // Execute a server-side action for a request
+  async executeAction(requestId: string) {
+    const { error } = await supabase.rpc('execute_request_action', {
+      p_request_id: requestId,
+    });
+
+    if (error) {
+      toast.error(`Failed to execute action for request: ${error.message}`);
+      throw error;
+    }
+    toast.success("Ação automática executada com sucesso!");
   }
 };

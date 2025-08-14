@@ -85,7 +85,7 @@ export function ReportDisplay({ reportKey, data, isLoading, error }: ReportDispl
       case 'quantitative_summary':
         return <QuantitativeSummaryDisplay data={data} />;
 
-      case 'enrollment_by_role':
+      case 'enrollment_by_role': {
         const enrollmentColumns: ColumnDef<any>[] = [
           { accessorKey: 'user_role', header: 'Cargo' },
           { accessorKey: 'enrollment_count', header: 'Nº de Inscrições' },
@@ -97,16 +97,16 @@ export function ReportDisplay({ reportKey, data, isLoading, error }: ReportDispl
             <ReportDataTable columns={enrollmentColumns} data={data} />
           </div>
         );
-
-      case 'students_per_class':
+      }
+      case 'students_per_class': {
         const studentColumns: ColumnDef<any>[] = [
           { accessorKey: 'user_name', header: 'Nome do Aluno' },
           { accessorKey: 'enrollment_status', header: 'Status' },
           { accessorKey: 'progress', header: 'Progresso (%)' },
         ];
         return <ReportDataTable columns={studentColumns} data={data} />;
-
-      case 'final_grades':
+      }
+      case 'final_grades': {
         const gradeColumns: ColumnDef<any>[] = [
           { accessorKey: 'user_name', header: 'Aluno' },
           { accessorKey: 'course_title', header: 'Curso' },
@@ -114,8 +114,8 @@ export function ReportDisplay({ reportKey, data, isLoading, error }: ReportDispl
           { accessorKey: 'score', header: 'Nota' },
         ];
         return <ReportDataTable columns={gradeColumns} data={data} />;
-
-      case 'dropouts':
+      }
+      case 'dropouts': {
         const dropoutColumns: ColumnDef<any>[] = [
           { accessorKey: 'profile.name', header: 'Nome do Aluno' },
           { accessorKey: 'status', header: 'Status da Matrícula' },
@@ -131,9 +131,9 @@ export function ReportDisplay({ reportKey, data, isLoading, error }: ReportDispl
           },
         ];
         return <ReportDataTable columns={dropoutColumns} data={data} />;
-
+      }
       case 'near_completion':
-      case 'attendance_list':
+      case 'attendance_list': {
         const attendanceColumns: ColumnDef<any>[] = [
           { accessorKey: 'user_name', header: 'Nome do Aluno' },
           { accessorKey: 'present_count', header: 'Presenças' },
@@ -144,11 +144,76 @@ export function ReportDisplay({ reportKey, data, isLoading, error }: ReportDispl
             header: 'Taxa de Frequência (%)',
             cell: ({ row }) => `${parseFloat(row.original.attendance_rate).toFixed(2)}%`,
           },
+          {
+            accessorKey: 'absence_rate',
+            header: 'Taxa de Faltas (%)',
+            cell: ({ row }) => `${parseFloat(row.original.absence_rate).toFixed(2)}%`,
+          },
+          {
+            accessorKey: 'justified_absence_rate',
+            header: 'Taxa de Faltas Justificadas (%)',
+            cell: ({ row }) => `${parseFloat(row.original.justified_absence_rate).toFixed(2)}%`,
+          },
         ];
         return <ReportDataTable columns={attendanceColumns} data={data} />;
-
+      }
+      case 'retention_by_cohort': {
+        const retentionColumns: ColumnDef<any>[] = [
+          { accessorKey: 'cohort', header: 'Cohort (Mês)' },
+          { accessorKey: 'total_students', header: 'Total de Alunos' },
+          { accessorKey: 'retention_rate_month_1', header: 'Retenção Mês 1 (%)' },
+          { accessorKey: 'retention_rate_month_3', header: 'Retenção Mês 3 (%)' },
+          { accessorKey: 'retention_rate_month_6', header: 'Retenção Mês 6 (%)' },
+        ];
+        const chartDataRetention = data.map((d: any) => ({
+          name: d.cohort,
+          'Retenção Mês 1': parseFloat(d.retention_rate_month_1),
+          'Retenção Mês 3': parseFloat(d.retention_rate_month_3),
+          'Retenção Mês 6': parseFloat(d.retention_rate_month_6),
+        }));
+        return (
+          <div className="space-y-6">
+            <ReportChart
+              data={chartDataRetention}
+              chartType="line"
+              title="Taxa de Retenção por Cohort"
+              categoryKey="name"
+              valueKey={['Retenção Mês 1', 'Retenção Mês 3', 'Retenção Mês 6']}
+            />
+            <ReportDataTable columns={retentionColumns} data={data} />
+          </div>
+        );
+      }
+      case 'student_risk_profile': {
+        const riskColumns: ColumnDef<any>[] = [
+          {
+            accessorKey: 'risk_score',
+            header: 'Risco de Evasão (%)',
+            cell: ({ row }) => {
+              const score = parseFloat(row.original.risk_score);
+              const color = score > 70 ? 'text-red-500' : score > 40 ? 'text-yellow-500' : 'text-green-500';
+              return <span className={`font-bold ${color}`}>{score.toFixed(2)}%</span>;
+            },
+          },
+          { accessorKey: 'user_name', header: 'Nome do Aluno' },
+          {
+            accessorKey: 'attendance_rate',
+            header: 'Frequência (%)',
+            cell: ({ row }) => `${parseFloat(row.original.attendance_rate).toFixed(2)}%`,
+          },
+          {
+            accessorKey: 'average_grade',
+            header: 'Média de Notas',
+            cell: ({ row }) => `${parseFloat(row.original.average_grade).toFixed(2)}`,
+          },
+          { accessorKey: 'days_since_last_activity', header: 'Dias Inativo' },
+        ];
+        // Sort data by risk score descending
+        const sortedData = [...data].sort((a, b) => b.risk_score - a.risk_score);
+        return <ReportDataTable columns={riskColumns} data={sortedData} />;
+      }
       case 'document_lifecycle':
-      case 'document_issuance_summary':
+      case 'document_issuance_summary': {
         const docColumns: ColumnDef<any>[] = [
           { accessorKey: 'document_type_br', header: 'Tipo de Documento' },
           { accessorKey: 'issuance_count', header: 'Quantidade Emitida' },
@@ -160,6 +225,7 @@ export function ReportDisplay({ reportKey, data, isLoading, error }: ReportDispl
             <ReportDataTable columns={docColumns} data={data} />
           </div>
         );
+      }
 
       default:
         return <p>Visualização para este tipo de relatório ainda não implementada.</p>;

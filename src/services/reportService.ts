@@ -42,4 +42,28 @@ export const reportService = {
 
     return data;
   },
+
+  async getRetentionByCohort() {
+    const { data, error } = await supabase.rpc('get_retention_by_cohort');
+
+    if (error) {
+      console.error('Error fetching retention by cohort:', error);
+      throw new Error('Não foi possível buscar o relatório de retenção por cohort.');
+    }
+
+    return data;
+  },
+
+  async getStudentRiskProfile(classId: string) {
+    const { data, error } = await supabase.rpc('get_student_risk_profile', {
+      p_class_id: classId,
+    });
+
+    if (error) {
+      console.error('Error fetching student risk profile:', error);
+      throw new Error('Não foi possível buscar o relatório de risco de evasão.');
+    }
+
+    return data;
+  },
 };
