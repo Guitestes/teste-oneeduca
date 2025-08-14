@@ -66,7 +66,8 @@ const TransactionsTab: React.FC = () => {
     const [providers, setProviders] = useState<ServiceProvider[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isSingleDialogOpen, setIsSingleDialogOpen] = useState(false);
-    const [newTransaction, setNewTransaction] = useState<Partial<NewFinancialTransaction>>({ type: 'expense', status: 'pending' });
+    const [editingTransaction, setEditingTransaction] = useState<FinancialTransaction | null>(null);
+    const [transactionData, setTransactionData] = useState<Partial<NewFinancialTransaction>>({ type: 'expense', status: 'pending' });
     const [entityType, setEntityType] = useState<'user' | 'provider'>('user');
     const [isBatchDialogOpen, setIsBatchDialogOpen] = useState(false);
     const [csvFile, setCsvFile] = useState<File | null>(null);
@@ -90,24 +91,64 @@ const TransactionsTab: React.FC = () => {
 
     useEffect(() => { fetchData(); }, []);
 
-    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => setNewTransaction(p => ({ ...p, [e.target.name]: e.target.value }));
-    const handleSelectChange = (name: string, value: string) => setNewTransaction(p => ({ ...p, [name]: value }));
-    const handleEntitySelectChange = (value: string) => {
-        if (entityType === 'user') setNewTransaction(p => ({ ...p, profileId: value, providerId: undefined }));
-        else setNewTransaction(p => ({ ...p, providerId: value, profileId: undefined }));
+    const handleDeleteTransaction = async (id: string) => {
+        if (!window.confirm('Are you sure you want to delete this transaction?')) return;
+        try {
+            await financialService.deleteFinancialTransaction(id);
+            toast.success('Transaction deleted!');
+            fetchData();
+        } catch (error) {
+            toast.error('Failed to delete transaction.');
+        }
     };
+
+    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => setTransactionData(p => ({ ...p, [e.target.name]: e.target.value }));
+    const handleSelectChange = (name: string, value: string) => setTransactionData(p => ({ ...p, [name]: value }));
+
+    const handleEntitySelectChange = (value: string) => {
+        const entityUpdates = entityType === 'user'
+            ? { profileId: value, providerId: undefined }
+            : { providerId: value, profileId: undefined };
+        setTransactionData(p => ({ ...p, ...entityUpdates }));
+    };
+
+    const handleEditClick = (transaction: FinancialTransaction) => {
+        setEditingTransaction(transaction);
+        setTransactionData({
+            ...transaction,
+            profileId: transaction.profileId,
+            providerId: transaction.providerId,
+        });
+        if (transaction.profileId) setEntityType('user');
+        if (transaction.providerId) setEntityType('provider');
+        setIsSingleDialogOpen(true);
+    };
+
+    const handleDialogClose = () => {
+        setEditingTransaction(null);
+        setTransactionData({ type: 'expense', status: 'pending' });
+        setIsSingleDialogOpen(false);
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!newTransaction.description || !newTransaction.amount || !newTransaction.dueDate || (!newTransaction.profileId && !newTransaction.providerId)) {
+        if (!transactionData.description || !transactionData.amount || !transactionData.dueDate || (!transactionData.profileId && !transactionData.providerId)) {
             toast.error('Please fill all required fields.'); return;
         }
+
         try {
-            await financialService.createFinancialTransaction(newTransaction as NewFinancialTransaction);
-            toast.success('Transaction created!');
-            setIsSingleDialogOpen(false);
-            setNewTransaction({ type: 'expense', status: 'pending' });
+            if (editingTransaction) {
+                await financialService.updateFinancialTransaction(editingTransaction.id, transactionData);
+                toast.success('Transaction updated!');
+            } else {
+                await financialService.createFinancialTransaction(transactionData as NewFinancialTransaction);
+                toast.success('Transaction created!');
+            }
+            handleDialogClose();
             fetchData();
-        } catch (err) { toast.error('Failed to create transaction.'); }
+        } catch (err) {
+            toast.error(editingTransaction ? 'Failed to update transaction.' : 'Failed to create transaction.');
+        }
     };
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -157,81 +198,113 @@ const TransactionsTab: React.FC = () => {
         <div className="mt-4">
             <div className="flex justify-end gap-2 mb-4">
                 <Dialog open={isBatchDialogOpen} onOpenChange={setIsBatchDialogOpen}><DialogTrigger asChild><Button variant="outline"><Upload className="mr-2 h-4 w-4" />Importar Lote</Button></DialogTrigger><DialogContent><DialogHeader><DialogTitle>Importar Transações</DialogTitle></DialogHeader><div><p className="text-sm text-muted-foreground mb-2">CSV com colunas: `description`, `amount`, `type`, `status`, `due_date`, e `user_email` ou `provider_name`.</p><Input type="file" accept=".csv" onChange={handleFileChange} ref={fileInputRef} /></div><DialogFooter><DialogClose asChild><Button type="button" variant="secondary">Cancelar</Button></DialogClose><Button onClick={handleBatchSubmit} disabled={isUploading}>{isUploading ? "Importando..." : "Importar"}</Button></DialogFooter></DialogContent></Dialog>
-                <Dialog open={isSingleDialogOpen} onOpenChange={setIsSingleDialogOpen}><DialogTrigger asChild><Button><PlusCircle className="mr-2 h-4 w-4" />Nova Transação</Button></DialogTrigger><DialogContent>
-<DialogHeader>
-<DialogTitle>Nova Transação</DialogTitle>
-</DialogHeader>
-<form onSubmit={handleSubmit}>
-<div className="grid gap-4 py-4">
-<div className="grid grid-cols-4 items-center gap-4">
-<Label htmlFor="entityType" className="text-right">Tipo de Entidade</Label>
-<Select value={entityType} onValueChange={(v: 'user' | 'provider') => setEntityType(v)}>
-<SelectTrigger className="col-span-3">
-<SelectValue placeholder="Selecione o tipo" />
-</SelectTrigger>
-<SelectContent>
-<SelectItem value="user">Usuário</SelectItem>
-<SelectItem value="provider">Fornecedor</SelectItem>
-</SelectContent>
-</Select>
-</div>
-<div className="grid grid-cols-4 items-center gap-4">
-<Label htmlFor="entity" className="text-right">Entidade</Label>
-<Select onValueChange={handleEntitySelectChange}>
-<SelectTrigger className="col-span-3">
-<SelectValue placeholder="Selecione" />
-</SelectTrigger>
-<SelectContent>
-{entityType === 'user' ? users.map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>) : providers.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-</SelectContent>
-</Select>
-</div>
-<div className="grid grid-cols-4 items-center gap-4">
-<Label htmlFor="description" className="text-right">Descrição</Label>
-<Input id="description" name="description" value={newTransaction.description || ''} onChange={handleInputChange} className="col-span-3" />
-</div>
-<div className="grid grid-cols-4 items-center gap-4">
-<Label htmlFor="amount" className="text-right">Valor</Label>
-<Input id="amount" type="number" value={newTransaction.amount || ''} onChange={(e) => setNewTransaction(p => ({...p, amount: parseFloat(e.target.value)}))} className="col-span-3" />
-</div>
-<div className="grid grid-cols-4 items-center gap-4">
-<Label htmlFor="type" className="text-right">Tipo</Label>
-<Select value={newTransaction.type} onValueChange={v => handleSelectChange('type', v)}>
-<SelectTrigger className="col-span-3">
-<SelectValue />
-</SelectTrigger>
-<SelectContent>
-<SelectItem value="income">Receita</SelectItem>
-<SelectItem value="expense">Despesa</SelectItem>
-</SelectContent>
-</Select>
-</div>
-<div className="grid grid-cols-4 items-center gap-4">
-<Label htmlFor="status" className="text-right">Status</Label>
-<Select value={newTransaction.status} onValueChange={v => handleSelectChange('status', v)}>
-<SelectTrigger className="col-span-3">
-<SelectValue />
-</SelectTrigger>
-<SelectContent>
-<SelectItem value="pending">Pendente</SelectItem>
-<SelectItem value="paid">Pago</SelectItem>
-<SelectItem value="overdue">Atrasado</SelectItem>
-<SelectItem value="canceled">Cancelado</SelectItem>
-</SelectContent>
-</Select>
-</div>
-<div className="grid grid-cols-4 items-center gap-4">
-<Label htmlFor="dueDate" className="text-right">Data de Vencimento</Label>
-<Input id="dueDate" type="date" value={newTransaction.dueDate ? new Date(newTransaction.dueDate).toISOString().split('T')[0] : ''} onChange={(e) => setNewTransaction(p => ({...p, dueDate: new Date(e.target.value).toISOString()}))} className="col-span-3" />
-</div>
-</div>
-<DialogFooter>
-<Button type="submit">Criar</Button>
-</DialogFooter>
-</form>
-</DialogContent></Dialog>
+                <Dialog open={isSingleDialogOpen} onOpenChange={(isOpen) => { if (!isOpen) handleDialogClose(); else setIsSingleDialogOpen(true); }}>
+                    <DialogTrigger asChild>
+                        <Button onClick={() => setIsSingleDialogOpen(true)}><PlusCircle className="mr-2 h-4 w-4" />Nova Transação</Button>
+                    </DialogTrigger>
+                    <DialogContent>
+                        <DialogHeader>
+                            <DialogTitle>{editingTransaction ? 'Editar Transação' : 'Nova Transação'}</DialogTitle>
+                        </DialogHeader>
+                        <form onSubmit={handleSubmit}>
+                            <div className="grid gap-4 py-4">
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="entityType" className="text-right">Tipo de Entidade</Label>
+                                    <Select value={entityType} onValueChange={(v: 'user' | 'provider') => setEntityType(v)} disabled={!!editingTransaction}>
+                                        <SelectTrigger className="col-span-3"><SelectValue placeholder="Selecione o tipo" /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="user">Usuário</SelectItem>
+                                            <SelectItem value="provider">Fornecedor</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="entity" className="text-right">Entidade</Label>
+                                    <Select onValueChange={handleEntitySelectChange} value={transactionData.profileId || transactionData.providerId} disabled={!!editingTransaction}>
+                                        <SelectTrigger className="col-span-3"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                                        <SelectContent>
+                                            {entityType === 'user' ? users.map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>) : providers.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="description" className="text-right">Descrição</Label>
+                                    <Input id="description" name="description" value={transactionData.description || ''} onChange={handleInputChange} className="col-span-3" />
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="amount" className="text-right">Valor</Label>
+                                    <Input id="amount" type="number" value={transactionData.amount || ''} onChange={(e) => setTransactionData(p => ({...p, amount: parseFloat(e.target.value)}))} className="col-span-3" />
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="type" className="text-right">Tipo</Label>
+                                    <Select value={transactionData.type} onValueChange={v => handleSelectChange('type', v)}>
+                                        <SelectTrigger className="col-span-3"><SelectValue /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="income">Receita</SelectItem>
+                                            <SelectItem value="expense">Despesa</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="status" className="text-right">Status</Label>
+                                    <Select value={transactionData.status} onValueChange={v => handleSelectChange('status', v)}>
+                                        <SelectTrigger className="col-span-3"><SelectValue /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="pending">Pendente</SelectItem>
+                                            <SelectItem value="paid">Pago</SelectItem>
+                                            <SelectItem value="overdue">Atrasado</SelectItem>
+                                            <SelectItem value="canceled">Cancelado</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="dueDate" className="text-right">Data de Vencimento</Label>
+                                    <Input id="dueDate" type="date" value={transactionData.dueDate ? new Date(transactionData.dueDate).toISOString().split('T')[0] : ''} onChange={(e) => setTransactionData(p => ({...p, dueDate: new Date(e.target.value).toISOString()}))} className="col-span-3" />
+                                </div>
+                            </div>
+                            <DialogFooter>
+                                <Button type="button" variant="secondary" onClick={handleDialogClose}>Cancelar</Button>
+                                <Button type="submit">{editingTransaction ? 'Salvar Alterações' : 'Criar'}</Button>
+                            </DialogFooter>
+                        </form>
+                    </DialogContent>
+                </Dialog>
             </div>
-            <div className="border rounded-md"><Table><TableHeader><TableRow><TableHead>Descrição</TableHead><TableHead>Valor</TableHead><TableHead>Tipo</TableHead><TableHead>Status</TableHead><TableHead>Vencimento</TableHead></TableRow></TableHeader><TableBody>{transactions.length > 0 ? transactions.map(t => (<TableRow key={t.id}><TableCell>{t.description}</TableCell><TableCell>R$ {t.amount.toFixed(2)}</TableCell><TableCell>{t.type === 'income' ? 'Receita' : 'Despesa'}</TableCell><TableCell>{t.status}</TableCell><TableCell>{new Date(t.dueDate).toLocaleDateString()}</TableCell></TableRow>)) : <TableRow><TableCell colSpan={5} className="text-center">Nenhuma transação.</TableCell></TableRow>}</TableBody></Table></div>
+            <div className="border rounded-md">
+                <Table>
+                    <TableHeader>
+                        <TableRow>
+                            <TableHead>Descrição</TableHead>
+                            <TableHead>Valor</TableHead>
+                            <TableHead>Tipo</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead>Vencimento</TableHead>
+                            <TableHead className="text-right">Ações</TableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {transactions.length > 0 ? transactions.map(t => (
+                            <TableRow key={t.id}>
+                                <TableCell>{t.description}</TableCell>
+                                <TableCell>R$ {t.amount.toFixed(2)}</TableCell>
+                                <TableCell>{t.type === 'income' ? 'Receita' : 'Despesa'}</TableCell>
+                                <TableCell>{t.status}</TableCell>
+                                <TableCell>{new Date(t.dueDate).toLocaleDateString()}</TableCell>
+                                <TableCell className="text-right">
+                                    <Button variant="ghost" size="sm" onClick={() => handleEditClick(t)}>Editar</Button>
+                                    <Button variant="ghost" size="sm" className="text-red-500 hover:text-red-600" onClick={() => handleDeleteTransaction(t.id)}>
+                                        <Trash2 className="h-4 w-4" />
+                                    </Button>
+                                </TableCell>
+                            </TableRow>
+                        )) : (
+                            <TableRow>
+                                <TableCell colSpan={6} className="text-center">Nenhuma transação.</TableCell>
+                            </TableRow>
+                        )}
+                    </TableBody>
+                </Table>
+            </div>
         </div>
     );
 };

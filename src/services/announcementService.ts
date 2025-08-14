@@ -51,6 +51,18 @@ export const announcementService = {
     if (error) throw error;
   },
 
+  async updateAnnouncement(announcementId: string, updates: Partial<Pick<Announcement, 'title' | 'content'>>): Promise<Announcement> {
+    const { data, error } = await supabase
+      .from('announcements')
+      .update(updates)
+      .eq('id', announcementId)
+      .select()
+      .single();
+
+    if (error) throw error;
+    return { ...data, courseId: data.course_id, classId: data.class_id, createdBy: data.created_by, createdAt: data.created_at };
+  },
+
   async getAnnouncementsForUser(userId: string): Promise<Announcement[]> {
     const { data: enrollments, error: enrollmentsError } = await supabase
       .from('enrollments')
