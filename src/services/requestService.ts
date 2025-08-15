@@ -27,7 +27,7 @@ export const requestService = {
   async getAllRequests() {
     const { data, error } = await supabase
       .from('administrative_requests')
-      .select('*, user:profiles(name, email)');
+      .select('*, user:profiles!user_id(name, email)');
 
     if (error) {
       toast.error(`Failed to fetch requests: ${error.message}`);
@@ -56,8 +56,8 @@ export const requestService = {
       .from('administrative_requests')
       .select(`
         *,
-        user:profiles(name, email),
-        comments:request_comments(*, author:profiles(name))
+        user:profiles!user_id(name, email),
+        comments:request_comments(*, author:profiles!user_id(name))
       `)
       .eq('id', requestId)
       .single();

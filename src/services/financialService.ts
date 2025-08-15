@@ -210,7 +210,7 @@ const financialService = {
     try {
         const { data, error } = await supabase
             .from('profile_scholarships')
-            .select('*, profiles(name), scholarships(name)');
+            .select('*, profiles!profile_id(name), scholarships!scholarship_id(name)');
 
         if (error) throw error;
 

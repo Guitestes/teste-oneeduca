@@ -84,7 +84,8 @@ export const getCourses = async (): Promise<Course[]> => {
     // Buscar contagem de alunos matriculados por curso
     const { data: enrollmentData, error: enrollmentError } = await supabase
       .from('enrollments')
-      .select('course_id');
+      .select('course_id')
+      .not('course_id', 'is', null);
       
     if (enrollmentError) {
       console.warn('Erro ao buscar matrículas para contagem:', enrollmentError);

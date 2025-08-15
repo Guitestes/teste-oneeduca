@@ -314,7 +314,7 @@ export const quizService = {
         .from('quiz_responses')
         .select(`
           *,
-          profiles(id, name)
+          profiles!user_id(id, name)
         `)
         .eq('module_id', moduleId)
         .order('completed_at', { ascending: false });

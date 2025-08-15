@@ -93,16 +93,21 @@ export interface LessonAttachment {
 }
 
 export interface QuizData {
+  id?: string;
   title: string;
   description?: string;
   timeLimit?: number; // em minutos
   passingScore: number; // porcentagem mínima para passar
+  maxAttempts?: number; // número máximo de tentativas
   questions: QuizQuestion[];
+  isActive?: boolean;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 export interface QuizQuestion {
   id: string;
-  type: 'multiple_choice' | 'true_false' | 'short_answer';
+  type: 'multiple_choice' | 'true_false' | 'short_answer' | 'file_upload';
   question: string;
   options?: string[]; // Para multiple choice
   correctAnswer: string;

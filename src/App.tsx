@@ -24,6 +24,7 @@ import CoursePlayer from "./pages/aluno/CoursePlayer";
 import MeusCertificados from "./pages/aluno/MeusCertificados";
 import MyDocuments from "./pages/aluno/MyDocuments";
 import NewRequest from "./pages/aluno/NewRequest";
+import MyRequests from "./pages/aluno/MyRequests";
 import VerifyDocument from "./pages/VerifyDocument";
 import QuizPage from "./pages/aluno/QuizPage";
 import AdminDashboard from "./pages/admin/AdminDashboard";
@@ -123,6 +124,7 @@ const App = () => (
                 <Route path="/aluno/certificado/:certificateId" element={<Certificate />} />
                 <Route path="/aluno/documentos" element={<MyDocuments />} />
                 <Route path="/aluno/new-request" element={<NewRequest />} />
+                <Route path="/aluno/my-requests" element={<MyRequests />} />
                 <Route path="/calendar" element={<Calendar />} />
               </Route>
               

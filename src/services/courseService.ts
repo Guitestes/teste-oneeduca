@@ -355,7 +355,7 @@ export const courseService = {
           *,
           classes(id, enrollments(id)),
           modules(id),
-          professor:profiles(id, name)
+          professor:profiles!professor_id(id, name)
         `)
         .eq('status', 'pending')
         .order('created_at', { ascending: false });

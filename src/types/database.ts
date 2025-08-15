@@ -48,7 +48,7 @@ export interface Database {
           created_at: string;
           updated_at: string;
           professor_id: string | null;
-          status: 'pending' | 'approved' | 'rejected';
+          status: 'pending' | 'approved' | 'rejected' | 'draft';
           expiry_date: string | null;
           approved_by: string | null;
           approved_at: string | null;
@@ -73,7 +73,7 @@ export interface Database {
           created_at?: string;
           updated_at?: string;
           professor_id?: string | null;
-          status?: 'pending' | 'approved' | 'rejected';
+          status?: 'pending' | 'approved' | 'rejected' | 'draft';
           expiry_date?: string | null;
           approved_by?: string | null;
           approved_at?: string | null;
@@ -98,7 +98,7 @@ export interface Database {
           created_at?: string;
           updated_at?: string;
           professor_id?: string | null;
-          status?: 'pending' | 'approved' | 'rejected';
+          status?: 'pending' | 'approved' | 'rejected' | 'draft';
           expiry_date?: string | null;
           approved_by?: string | null;
           approved_at?: string | null;

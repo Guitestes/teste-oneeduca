@@ -11,6 +11,7 @@ export { profileService } from './profileService';
 export { autoEnrollmentService } from './autoEnrollmentService';
 export { announcementService } from './announcementService';
 export { classService } from './classService';
+export { calendarService } from './calendarService';
 
 export const courseService = {
   ...mainCourseService,

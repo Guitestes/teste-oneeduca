@@ -218,7 +218,7 @@ const ClassEventManager = () => {
         </Button>
       </div>
 
-      <div className="bg-white rounded-lg shadow p-4">
+      <div className="calendar-container p-4">
         <FullCalendar
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
           initialView="dayGridMonth"

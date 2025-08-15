@@ -162,7 +162,7 @@ const Certificate = () => {
         </div>
 
         {/* Área do certificado - Modificada para usar o HTML gerado do certificado */}
-        <div className="bg-white rounded-lg shadow-lg overflow-hidden print:shadow-none">
+        <div className="bg-card dark:bg-white rounded-lg shadow-lg overflow-hidden print:shadow-none print:bg-white">
           {certificate.certificateHtml ? (
             <div 
               ref={certificateRef} 

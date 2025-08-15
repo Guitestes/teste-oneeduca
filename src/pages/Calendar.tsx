@@ -45,7 +45,7 @@ const Calendar = () => {
   return (
     <div className="p-4">
       <h1 className="text-3xl font-bold tracking-tight mb-6">Calendar</h1>
-      <div className="bg-white p-4 rounded-lg shadow">
+      <div className="calendar-container p-4">
         <FullCalendar
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
           initialView="dayGridMonth"

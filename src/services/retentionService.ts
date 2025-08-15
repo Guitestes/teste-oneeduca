@@ -28,7 +28,7 @@ export const retentionService = {
     try {
       const { data, error } = await supabase
         .from('retention_actions')
-        .select('*, admin:profiles(name)')
+        .select('*, admin:profiles!admin_id(name)')
         .eq('user_id', userId)
         .order('action_date', { ascending: false });
 

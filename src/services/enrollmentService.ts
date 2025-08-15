@@ -8,7 +8,7 @@ export const enrollmentService = {
         .from('enrollments')
         .select(`
           *,
-          profile:profiles(name, email)
+          profile:profiles!user_id(name, email)
         `)
         .eq('class_id', classId);
 
