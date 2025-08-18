@@ -271,7 +271,8 @@ export const documentService = {
     if (!file || !metadata.title) throw new Error('Arquivo e título são obrigatórios');
 
     const filePath = `general-documents/${Date.now()}_${file.name}`;
-    const publicUrl = await uploadFile('course-files', filePath, file);
+    // Corrigido para usar o bucket padronizado de documentos
+    const publicUrl = await uploadDocument(filePath, file);
 
     const { data: { user } } = await supabase.auth.getUser();
 
@@ -284,6 +285,7 @@ export const documentService = {
         document_url: publicUrl,
         document_type: file.type,
         file_size: file.size,
+        bucket_path: filePath, // Adicionado para consistência
         created_by: user?.id,
       })
       .select('*')
@@ -291,7 +293,8 @@ export const documentService = {
 
     if (error) {
       console.error('Erro ao salvar documento geral:', error);
-      await deleteFile('course-files', filePath);
+      // Tentar deletar o arquivo órfão do bucket correto
+      await deleteDocument(filePath);
       throw new Error('Falha ao salvar informações do documento geral.');
     }
 
@@ -316,9 +319,10 @@ export const documentService = {
   async deleteGeneralDocument(documentId: string): Promise<void> {
     if (!documentId) throw new Error('ID do documento é obrigatório');
 
+    // 1. Buscar o documento para obter o caminho do arquivo
     const { data: doc, error: fetchError } = await supabase
         .from('general_documents')
-        .select('document_url')
+        .select('document_url, bucket_path')
         .eq('id', documentId)
         .single();
 
@@ -327,6 +331,7 @@ export const documentService = {
         throw new Error('Documento geral não encontrado.');
     }
 
+    // 2. Deletar o registro do banco de dados
     const { error: deleteDbError } = await supabase
         .from('general_documents')
         .delete()
@@ -337,12 +342,34 @@ export const documentService = {
         throw new Error('Falha ao deletar o documento geral.');
     }
 
+    // 3. Deletar o arquivo do storage
     try {
+      if (doc.bucket_path) {
+        // Para documentos novos com bucket_path, usa o bucket padrão 'documentos'
+        await deleteDocument(doc.bucket_path, STORAGE_BUCKETS.DOCUMENTOS);
+      } else if (doc.document_url) {
+        // Para documentos legados sem bucket_path, extrai o bucket e o caminho da URL
         const url = new URL(doc.document_url);
-        const filePath = url.pathname.split('/course-files/')[1];
-        await deleteFile('course-files', filePath);
-    } catch(e) {
-        console.error("Erro ao parsear URL ou deletar arquivo do storage:", e);
+        const pathParts = url.pathname.split('/');
+        const bucketIndex = pathParts.findIndex(part => part === 'public') + 1;
+
+        if (bucketIndex > 0 && pathParts.length > bucketIndex + 1) {
+          const bucketName = pathParts[bucketIndex];
+          const filePath = pathParts.slice(bucketIndex + 1).join('/');
+
+          if (bucketName && filePath) {
+            console.log(`Deletando arquivo legado do bucket: ${bucketName}, path: ${filePath}`);
+            await deleteFile(bucketName, filePath);
+          } else {
+            console.warn(`Não foi possível extrair bucket e caminho do arquivo para o documento ${documentId}. URL: ${doc.document_url}`);
+          }
+        } else {
+          console.warn(`Formato de URL de storage inesperado para o documento ${documentId}: ${doc.document_url}`);
+        }
+      }
+    } catch (e) {
+      console.error(`Erro ao deletar arquivo do storage para o documento ${documentId}:`, e);
+      // Não relançar o erro para não impedir a experiência do usuário se apenas a exclusão do arquivo falhar.
     }
   },
 
