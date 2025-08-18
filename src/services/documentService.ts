@@ -1,6 +1,35 @@
 import { supabase } from '@/integrations/supabase/client';
-import { CourseDocument, GeneralDocument } from '@/types';
-import { uploadFile, deleteFile } from '@/utils/storage';
+import { CourseDocument, GeneralDocument, CourseMedia } from '@/types';
+import { 
+  STORAGE_BUCKETS,
+  uploadFile, 
+  deleteFile 
+} from '@/utils/storage';
+
+// Funções auxiliares
+const generateFilePath = (folder: string, fileName: string): string => {
+  const timestamp = Date.now();
+  const cleanFileName = fileName.replace(/[^a-zA-Z0-9.-]/g, '_');
+  return `${folder}/${timestamp}_${cleanFileName}`;
+};
+
+const uploadDocument = async (filePath: string, file: File, bucket: string = STORAGE_BUCKETS.DOCUMENTOS): Promise<string> => {
+  return await uploadFile(bucket, filePath, file);
+};
+
+const deleteDocument = async (filePath: string, bucket: string = STORAGE_BUCKETS.DOCUMENTOS): Promise<void> => {
+  await deleteFile(bucket, filePath);
+};
+
+const extractFilePathFromUrl = (url: string): string => {
+  // Extrai o caminho do arquivo da URL pública do Supabase
+  const urlParts = url.split('/');
+  const bucketIndex = urlParts.findIndex(part => part === 'object');
+  if (bucketIndex !== -1 && bucketIndex + 2 < urlParts.length) {
+    return urlParts.slice(bucketIndex + 2).join('/');
+  }
+  return '';
+};
 
 // ===== Serviço de Documentos do Curso =====
 
@@ -29,7 +58,11 @@ export const documentService = {
         courseId: doc.course_id,
         documentName: doc.document_name,
         documentUrl: doc.document_url,
+        fileType: doc.file_type,
+        fileSize: doc.file_size,
+        bucketPath: doc.bucket_path,
         createdAt: doc.created_at,
+        updatedAt: doc.updated_at,
     }));
   },
 
@@ -42,8 +75,8 @@ export const documentService = {
   async uploadCourseDocument(courseId: string, file: File): Promise<CourseDocument> {
     if (!courseId || !file) throw new Error('ID do curso e arquivo são obrigatórios');
 
-    const filePath = `course-documents/${courseId}/${Date.now()}_${file.name}`;
-    const publicUrl = await uploadFile('course-files', filePath, file);
+    const filePath = generateFilePath(`course-documents/${courseId}`, file.name);
+    const publicUrl = await uploadDocument(filePath, file);
 
     const { data, error } = await supabase
       .from('course_documents')
@@ -51,6 +84,9 @@ export const documentService = {
         course_id: courseId,
         document_name: file.name,
         document_url: publicUrl,
+        bucket_path: filePath,
+        file_size: file.size,
+        file_type: file.type
       })
       .select('*')
       .single();
@@ -58,7 +94,7 @@ export const documentService = {
     if (error) {
       console.error('Erro ao salvar documento do curso:', error);
       // Tentar deletar o arquivo órfão
-      await deleteFile('course-files', filePath);
+      await deleteDocument(filePath);
       throw new Error('Falha ao salvar informações do documento.');
     }
 
@@ -67,7 +103,11 @@ export const documentService = {
         courseId: data.course_id,
         documentName: data.document_name,
         documentUrl: data.document_url,
+        fileType: data.file_type,
+        fileSize: data.file_size,
+        bucketPath: data.bucket_path,
         createdAt: data.created_at,
+        updatedAt: data.updated_at,
     };
   },
 
@@ -78,10 +118,10 @@ export const documentService = {
   async deleteCourseDocument(documentId: string): Promise<void> {
     if (!documentId) throw new Error('ID do documento é obrigatório');
 
-    // 1. Buscar o documento para obter a URL do arquivo
+    // 1. Buscar o documento para obter o caminho do arquivo
     const { data: doc, error: fetchError } = await supabase
         .from('course_documents')
-        .select('document_url')
+        .select('document_url, bucket_path')
         .eq('id', documentId)
         .single();
 
@@ -103,11 +143,17 @@ export const documentService = {
 
     // 3. Deletar o arquivo do storage
     try {
-        const url = new URL(doc.document_url);
-        const filePath = url.pathname.split('/course-files/')[1];
-        await deleteFile('course-files', filePath);
+        if (doc.bucket_path) {
+            // Arquivo novo usando o bucket 'documentos'
+            await deleteDocument(doc.bucket_path);
+        } else {
+            // Arquivo antigo usando o bucket 'course-files' (compatibilidade)
+            const url = new URL(doc.document_url);
+            const filePath = url.pathname.split('/course-files/')[1];
+            await deleteFile('course-files', filePath);
+        }
     } catch (e) {
-        console.error("Erro ao parsear URL ou deletar arquivo do storage:", e);
+        console.error("Erro ao deletar arquivo do storage:", e);
     }
   },
 
@@ -298,5 +344,187 @@ export const documentService = {
     } catch(e) {
         console.error("Erro ao parsear URL ou deletar arquivo do storage:", e);
     }
+  },
+
+  // ===== Serviço de Mídias do Curso =====
+
+  /**
+   * Busca todas as mídias associadas a um curso.
+   * @param courseId - O ID do curso.
+   * @returns Uma lista de mídias do curso.
+   */
+  async getMediaByCourse(courseId: string): Promise<CourseMedia[]> {
+    if (!courseId) throw new Error('ID do curso é obrigatório');
+
+    const { data, error } = await supabase
+      .from('course_media')
+      .select('*')
+      .eq('course_id', courseId)
+      .order('created_at', { ascending: true });
+
+    if (error) {
+      console.error('Erro ao buscar mídias do curso:', error);
+      throw new Error('Falha ao buscar mídias do curso.');
+    }
+
+    return data.map(media => ({
+        id: media.id,
+        courseId: media.course_id,
+        mediaName: media.media_name,
+        mediaUrl: media.media_url,
+        mediaType: media.media_type,
+        fileType: media.file_type,
+        fileSize: media.file_size,
+        bucketPath: media.bucket_path,
+        thumbnailUrl: media.thumbnail_url,
+        duration: media.duration,
+        description: media.description,
+        createdAt: media.created_at,
+        updatedAt: media.updated_at,
+    }));
+  },
+
+  /**
+   * Faz upload de uma nova mídia para um curso.
+   * @param courseId - O ID do curso.
+   * @param file - O arquivo de mídia a ser enviado.
+   * @param metadata - Metadados adicionais da mídia.
+   * @returns O objeto da mídia do curso criada.
+   */
+  async uploadCourseMedia(courseId: string, file: File, metadata: {
+    mediaType: 'video' | 'image' | 'audio' | 'other';
+    description?: string;
+    duration?: number;
+  }): Promise<CourseMedia> {
+    if (!courseId || !file) throw new Error('ID do curso e arquivo são obrigatórios');
+
+    const filePath = generateFilePath(`course-media/${courseId}`, file.name);
+    const publicUrl = await uploadDocument(filePath, file, STORAGE_BUCKETS.MIDIAS);
+
+    const { data, error } = await supabase
+      .from('course_media')
+      .insert({
+        course_id: courseId,
+        media_name: file.name,
+        media_url: publicUrl,
+        media_type: metadata.mediaType,
+        file_type: file.type,
+        file_size: file.size,
+        bucket_path: filePath,
+        description: metadata.description,
+        duration: metadata.duration,
+      })
+      .select('*')
+      .single();
+
+    if (error) {
+      console.error('Erro ao salvar mídia do curso:', error);
+      // Tentar deletar o arquivo órfão
+      await deleteDocument(filePath, STORAGE_BUCKETS.MIDIAS);
+      throw new Error('Falha ao salvar informações da mídia.');
+    }
+
+    return {
+        id: data.id,
+        courseId: data.course_id,
+        mediaName: data.media_name,
+        mediaUrl: data.media_url,
+        mediaType: data.media_type,
+        fileType: data.file_type,
+        fileSize: data.file_size,
+        bucketPath: data.bucket_path,
+        thumbnailUrl: data.thumbnail_url,
+        duration: data.duration,
+        description: data.description,
+        createdAt: data.created_at,
+        updatedAt: data.updated_at,
+    };
+  },
+
+  /**
+   * Deleta uma mídia de um curso.
+   * @param mediaId - O ID da mídia a ser deletada.
+   */
+  async deleteCourseMedia(mediaId: string): Promise<void> {
+    if (!mediaId) throw new Error('ID da mídia é obrigatório');
+
+    // 1. Buscar a mídia para obter o caminho do arquivo
+    const { data: media, error: fetchError } = await supabase
+        .from('course_media')
+        .select('media_url, bucket_path')
+        .eq('id', mediaId)
+        .single();
+
+    if (fetchError || !media) {
+        console.error('Erro ao buscar mídia para exclusão:', fetchError);
+        throw new Error('Mídia não encontrada.');
+    }
+
+    // 2. Deletar o registro do banco de dados
+    const { error: deleteDbError } = await supabase
+        .from('course_media')
+        .delete()
+        .eq('id', mediaId);
+
+    if (deleteDbError) {
+        console.error('Erro ao deletar registro da mídia:', deleteDbError);
+        throw new Error('Falha ao deletar a mídia.');
+    }
+
+    // 3. Deletar o arquivo do storage
+    try {
+        if (media.bucket_path) {
+            await deleteDocument(media.bucket_path, STORAGE_BUCKETS.MIDIAS);
+        }
+    } catch (e) {
+        console.error('Erro ao deletar arquivo de mídia do storage:', e);
+        // Não falhar a operação se o arquivo não puder ser deletado
+    }
+  },
+
+  /**
+   * Atualiza metadados de uma mídia do curso.
+   * @param mediaId - O ID da mídia.
+   * @param metadata - Novos metadados.
+   * @returns A mídia atualizada.
+   */
+  async updateCourseMedia(mediaId: string, metadata: {
+    mediaName?: string;
+    description?: string;
+    duration?: number;
+  }): Promise<CourseMedia> {
+    if (!mediaId) throw new Error('ID da mídia é obrigatório');
+
+    const { data, error } = await supabase
+      .from('course_media')
+      .update({
+        media_name: metadata.mediaName,
+        description: metadata.description,
+        duration: metadata.duration,
+      })
+      .eq('id', mediaId)
+      .select('*')
+      .single();
+
+    if (error) {
+      console.error('Erro ao atualizar mídia:', error);
+      throw new Error('Falha ao atualizar a mídia.');
+    }
+
+    return {
+        id: data.id,
+        courseId: data.course_id,
+        mediaName: data.media_name,
+        mediaUrl: data.media_url,
+        mediaType: data.media_type,
+        fileType: data.file_type,
+        fileSize: data.file_size,
+        bucketPath: data.bucket_path,
+        thumbnailUrl: data.thumbnail_url,
+        duration: data.duration,
+        description: data.description,
+        createdAt: data.created_at,
+        updatedAt: data.updated_at,
+    };
   },
 };

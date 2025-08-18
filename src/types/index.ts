@@ -2,7 +2,7 @@
 export interface Course {
   id: string;
   title: string;
-  description: string;
+  description?: string;
   thumbnail: string;
   duration: string;
   instructor: string;
@@ -24,7 +24,11 @@ export interface CourseDocument {
   courseId: string;
   documentName: string;
   documentUrl: string;
+  fileType?: string;
+  fileSize?: number;
+  bucketPath?: string;
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface Class {
@@ -47,7 +51,7 @@ export interface Module {
   id: string;
   courseId: string;
   title: string;
-  description: string;
+  description?: string;
   order: number;
   lessons: Lesson[];
 }
@@ -166,6 +170,7 @@ export interface Room {
 
 export interface CalendarEvent {
   id: string;
+  userId?: string;
   classId?: string;
   courseId?: string;
   moduleId?: string;

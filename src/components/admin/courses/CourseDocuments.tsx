@@ -4,8 +4,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { documentService } from '@/services/documentService';
 import { CourseDocument } from '@/types';
-import { Trash2, FileText, Upload, Loader2 } from 'lucide-react';
+import { Trash2, FileText, Upload, Loader2, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
+import { validateFile, STORAGE_BUCKETS } from '@/utils/storage';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 
 interface CourseDocumentsProps {
   courseId: string;
@@ -16,6 +18,7 @@ export const CourseDocuments = ({ courseId }: CourseDocumentsProps) => {
   const [isLoading, setIsLoading] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
 
   const fetchDocuments = useCallback(async () => {
     setIsLoading(true);
@@ -35,8 +38,21 @@ export const CourseDocuments = ({ courseId }: CourseDocumentsProps) => {
   }, [fetchDocuments]);
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setFileError(null);
+    setSelectedFile(null);
+    
     if (event.target.files && event.target.files[0]) {
-      setSelectedFile(event.target.files[0]);
+      const file = event.target.files[0];
+      
+      try {
+        validateFile(file, STORAGE_BUCKETS.DOCUMENTOS);
+        setSelectedFile(file);
+      } catch (error) {
+        setFileError(error instanceof Error ? error.message : 'Arquivo inválido');
+        // Clear the file input
+        const fileInput = event.target;
+        fileInput.value = '';
+      }
     }
   };
 

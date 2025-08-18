@@ -165,7 +165,8 @@ export const roomService = {
         .from('calendar_events')
         .select('id')
         .eq('room_id', roomId)
-        .or(`start_time.lte.${endTime},end_time.gte.${startTime}`);
+        .lt('start_time', endTime)
+        .gt('end_time', startTime);
 
       if (excludeEventId) {
         query = query.neq('id', excludeEventId);

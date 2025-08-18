@@ -2,10 +2,12 @@ import { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
-import { X, Upload, File as FileIcon } from 'lucide-react';
+import { X, Upload, File as FileIcon, AlertCircle } from 'lucide-react';
 import { CourseDocument } from '@/types';
+import { documentService } from '@/services/documentService';
+import { validateFile, STORAGE_BUCKETS } from '@/utils/storage';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 
 interface CourseDocumentsManagerProps {
   courseId: string;
@@ -18,6 +20,7 @@ const CourseDocumentsManager = ({ courseId, isOpen, onClose }: CourseDocumentsMa
   const [isLoading, setIsLoading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -28,62 +31,61 @@ const CourseDocumentsManager = ({ courseId, isOpen, onClose }: CourseDocumentsMa
   const fetchDocuments = async () => {
     setIsLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('course_documents')
-        .select('*')
-        .eq('course_id', courseId);
-      if (error) throw error;
-      setDocuments(data.map(d => ({ ...d, documentName: d.document_name, documentUrl: d.document_url, courseId: d.course_id, createdAt: d.created_at })));
+      const docs = await documentService.getDocumentsByCourse(courseId);
+      setDocuments(docs);
     } catch (error) {
-      toast.error('Failed to load documents.');
+      toast.error('Erro ao carregar documentos.');
+      console.error(error);
     } finally {
       setIsLoading(false);
     }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      setFile(e.target.files[0]);
+    setFileError(null);
+    setFile(null);
+    
+    if (e.target.files && e.target.files[0]) {
+      const selectedFile = e.target.files[0];
+      
+      try {
+        validateFile(selectedFile, STORAGE_BUCKETS.DOCUMENTOS);
+        setFile(selectedFile);
+      } catch (error) {
+        setFileError(error instanceof Error ? error.message : 'Arquivo inválido');
+        // Clear the file input
+        e.target.value = '';
+      }
     }
   };
 
   const handleUpload = async () => {
-    if (!file) return;
+    if (!file || fileError) return;
     setIsUploading(true);
     try {
-      const filePath = `${courseId}/${file.name}`;
-      const { error: uploadError } = await supabase.storage.from('course-documents').upload(filePath, file);
-      if (uploadError) throw uploadError;
-
-      const { data: { publicUrl } } = supabase.storage.from('course-documents').getPublicUrl(filePath);
-
-      const { data: newDocument, error: dbError } = await supabase
-        .from('course_documents')
-        .insert({ course_id: courseId, document_name: file.name, document_url: publicUrl })
-        .select()
-        .single();
-
-      if (dbError) throw dbError;
-
-      setDocuments([...documents, { ...newDocument, documentName: newDocument.document_name, documentUrl: newDocument.document_url, courseId: newDocument.course_id, createdAt: newDocument.created_at }]);
+      const newDocument = await documentService.uploadCourseDocument(courseId, file);
+      setDocuments([...documents, newDocument]);
       setFile(null);
-      toast.success('Document uploaded.');
+      setFileError(null);
+      toast.success('Documento enviado com sucesso!');
     } catch (error) {
-      toast.error('Failed to upload document.');
+      toast.error('Falha no upload do documento.');
+      console.error(error);
     } finally {
       setIsUploading(false);
     }
   };
 
-  const handleDelete = async (documentId: string, documentUrl: string) => {
+  const handleDelete = async (documentId: string) => {
+    if (!window.confirm('Tem certeza que deseja deletar este documento?')) return;
+    
     try {
-      const filePath = new URL(documentUrl).pathname.split('/course-documents/')[1];
-      await supabase.storage.from('course-documents').remove([filePath]);
-      await supabase.from('course_documents').delete().eq('id', documentId);
+      await documentService.deleteCourseDocument(documentId);
       setDocuments(documents.filter(d => d.id !== documentId));
-      toast.success('Document deleted.');
+      toast.success('Documento deletado com sucesso!');
     } catch (error) {
-      toast.error('Failed to delete document.');
+      toast.error('Falha ao deletar o documento.');
+      console.error(error);
     }
   };
 
@@ -91,34 +93,54 @@ const CourseDocumentsManager = ({ courseId, isOpen, onClose }: CourseDocumentsMa
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Manage Course Documents</DialogTitle>
+          <DialogTitle>Gerenciar Documentos do Curso</DialogTitle>
         </DialogHeader>
-        {isLoading ? <p>Loading...</p> : (
+        {isLoading ? <p>Carregando...</p> : (
           <div className="space-y-4">
             <div>
-              <h4 className="font-medium">Current Documents</h4>
+              <h4 className="font-medium">Documentos Atuais</h4>
               <ul className="space-y-2 mt-2">
                 {documents.map(doc => (
-                  <li key={doc.id} className="flex items-center justify-between">
-                    <a href={doc.documentUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2">
+                  <li key={doc.id} className="flex items-center justify-between p-2 border rounded">
+                    <a href={doc.documentUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-blue-600 hover:underline">
                       <FileIcon className="h-4 w-4" />
                       <span>{doc.documentName}</span>
                     </a>
-                    <Button variant="ghost" size="icon" onClick={() => handleDelete(doc.id, doc.documentUrl)}>
+                    <Button variant="ghost" size="icon" onClick={() => handleDelete(doc.id)}>
                       <X className="h-4 w-4" />
                     </Button>
                   </li>
                 ))}
-                {documents.length === 0 && <p className="text-muted-foreground">No documents.</p>}
+                {documents.length === 0 && <p className="text-muted-foreground">Nenhum documento encontrado.</p>}
               </ul>
             </div>
             <div>
-              <h4 className="font-medium">Upload New Document</h4>
-              <div className="flex gap-2 mt-2">
-                <Input type="file" onChange={handleFileChange} />
-                <Button onClick={handleUpload} disabled={isUploading || !file}>
-                  {isUploading ? 'Uploading...' : <Upload className="h-4 w-4" />}
-                </Button>
+              <h4 className="font-medium">Enviar Novo Documento</h4>
+              <div className="space-y-2 mt-2">
+                <div className="flex gap-2">
+                  <Input 
+                    type="file" 
+                    onChange={handleFileChange}
+                    accept=".pdf,.doc,.docx,.txt,.rtf,.odt"
+                  />
+                  <Button onClick={handleUpload} disabled={isUploading || !file || !!fileError}>
+                    {isUploading ? 'Enviando...' : <Upload className="h-4 w-4" />}
+                  </Button>
+                </div>
+                {fileError && (
+                  <Alert variant="destructive">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertDescription>{fileError}</AlertDescription>
+                  </Alert>
+                )}
+                {file && !fileError && (
+                  <Alert>
+                    <FileIcon className="h-4 w-4" />
+                    <AlertDescription>
+                      Arquivo selecionado: {file.name} ({(file.size / 1024 / 1024).toFixed(2)} MB)
+                    </AlertDescription>
+                  </Alert>
+                )}
               </div>
             </div>
           </div>

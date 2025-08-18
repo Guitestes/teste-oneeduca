@@ -17,6 +17,12 @@ const REQUEST_TIMEOUT = 8000; // 8 segundos
 const supabaseUrl = 'https://ynbbpcurdsbijxaazive.supabase.co';
 const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InluYmJwY3VyZHNiaWp4YWF6aXZlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTQ0OTE3OTgsImV4cCI6MjA3MDA2Nzc5OH0.O0KwEkMGYazHnDVvakP9dzU6HZX0hRJPyATTV9aVqz8';
 
+// Função para limpar o cache de erros
+const clearErrorCache = () => {
+  errorPaths.clear();
+  console.log('Cache de erros limpo');
+};
+
 // Função para limpar o cache de autenticação
 const clearAuthCache = () => {
   try {
@@ -438,3 +444,6 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseKey, {
 });
 
 // Função para invalidar o cache de um path específico
+
+// Exportar função para limpar cache de erros
+export { clearErrorCache };

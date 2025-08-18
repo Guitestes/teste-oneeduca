@@ -85,7 +85,7 @@ CREATE POLICY "Users can view events of enrolled classes"
   USING (
     EXISTS (
       SELECT 1 FROM public.enrollments e
-      WHERE e.class_id = calendar_events.class_id AND e.user_id = auth.uid()
+      WHERE e.user_id = auth.uid() AND e.class_id = calendar_events.class_id
     )
   );
 

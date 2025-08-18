@@ -1,4 +1,4 @@
-import { Module, Lesson } from '@/types';
+import { Module, Lesson } from '@/types/index';
 import { supabase } from '@/integrations/supabase/client';
 import { requestQueue } from '@/utils/requestQueue';
 import { cacheManager } from '@/utils/cacheManager';
@@ -121,6 +121,14 @@ export const moduleService = {
       }
       
       // Consulta simples aos módulos do curso (sem join para evitar 400 e bloqueio da rota)
+      // Adicionando lógica de cache leve para evitar chamadas repetidas e timing issues
+      const cacheKey = `modules_${courseId}`;
+      const cached = cacheManager.get(cacheKey);
+      if (cached) {
+        console.log('DIAGNÓSTICO: Retornando módulos do cache para o curso', courseId);
+        return cached as Module[];
+      }
+
       const { data: modules, error: modulesError } = await supabase
         .from('modules')
         .select('id, title, description, order_number, course_id')
@@ -134,6 +142,7 @@ export const moduleService = {
       
       if (!modules || modules.length === 0) {
         console.log('DIAGNÓSTICO: Nenhum módulo encontrado para o curso:', courseId);
+        // Evitar cachear vazio para permitir novas tentativas
         return [];
       }
       
@@ -191,7 +200,9 @@ export const moduleService = {
         };
       });
 
-      return modulesWithLessons.sort((a, b) => a.order - b.order);
+      const sorted = modulesWithLessons.sort((a, b) => a.order - b.order);
+      cacheManager.set(cacheKey, sorted, 60); // cache por 60s
+      return sorted;
     } catch (error) {
       console.error('DIAGNÓSTICO: Erro ao buscar módulos do curso:', error);
       // Retornar array vazio em vez de lançar erro para evitar quebrar a UI

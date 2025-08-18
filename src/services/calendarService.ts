@@ -1,5 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
-import { CalendarEvent } from '@/types';
+import { CalendarEvent } from '@/types/index';
 
 export const calendarService = {
   async createEvent(eventData: Partial<Omit<CalendarEvent, 'id'>>): Promise<CalendarEvent> {

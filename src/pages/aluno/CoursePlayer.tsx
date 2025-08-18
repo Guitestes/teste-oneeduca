@@ -1,19 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { moduleService, lessonService, lessonProgressService, documentService } from "@/services";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
-import { Lesson, Module, CourseDocument } from "@/types";
+import { Lesson, Module, CourseDocument } from "@/types/index";
 import VideoPlayer from "@/components/VideoPlayer";
 import { supabase } from "@/integrations/supabase/client";
-import { CheckCircle, Award, ChevronRight, FileText, ClipboardCheck } from "lucide-react";
+import { CheckCircle, Award, ChevronRight, FileText, ClipboardCheck, Upload } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AcademicWorkSubmission } from "@/components/aluno/AcademicWorkSubmission";
+import { AcademicWorksList } from "@/components/aluno/AcademicWorksList";
 
-// Interfaces estendidas para incluir quizzes e anexos
+// Interfaces para anexos e quizzes
 interface LessonAttachment {
   id: string;
   lessonId: string;
@@ -42,7 +43,6 @@ interface QuizQuestion {
   points: number;
 }
 
-// Estendendo as interfaces existentes
 interface ExtendedLesson extends Lesson {
   attachments?: LessonAttachment[];
 }
@@ -52,206 +52,266 @@ interface ExtendedModule extends Module {
   quizData?: QuizData;
 }
 
+// Interface para o estado do curso
+interface CourseState {
+  modules: ExtendedModule[];
+  selectedModule: ExtendedModule | null;
+  selectedLesson: ExtendedLesson | null;
+  courseName: string;
+  courseDocuments: CourseDocument[];
+  progress: number;
+  userId: string | null;
+  classId: string | null;
+  isEligibleForCertificate: boolean;
+  certificateId: string | null;
+  loading: boolean;
+  error: string | null;
+}
+
 const CoursePlayer = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const [modules, setModules] = useState<ExtendedModule[]>([]);
-  const [selectedModule, setSelectedModule] = useState<ExtendedModule | null>(null);
-  const [selectedLesson, setSelectedLesson] = useState<ExtendedLesson | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [progress, setProgress] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [courseName, setCourseName] = useState('');
-  const [isEligibleForCertificate, setIsEligibleForCertificate] = useState(false);
-  const [showCongratulations, setShowCongratulations] = useState(false);
-  const [certificateId, setCertificateId] = useState<string | null>(null);
-  const [courseCompletedRecently, setCourseCompletedRecently] = useState(false);
-  const [userId, setUserId] = useState<string | null>(null);
-  const [courseDocuments, setCourseDocuments] = useState<CourseDocument[]>([]);
-  const [classId, setClassId] = useState<string | null>(null);
+  
+  // Estado consolidado
+  const [state, setState] = useState<CourseState>({
+    modules: [],
+    selectedModule: null,
+    selectedLesson: null,
+    courseName: '',
+    courseDocuments: [],
+    progress: 0,
+    userId: null,
+    classId: null,
+    isEligibleForCertificate: false,
+    certificateId: null,
+    loading: true,
+    error: null
+  });
 
-  useEffect(() => {
-    const fetchModulesAndLessons = async () => {
-      setLoading(true);
-      setError(null);
-      if (!id) {
-        setError('ID do curso não fornecido');
-        setLoading(false);
+  // Estados específicos para UI
+  const [showCongratulations, setShowCongratulations] = useState(false);
+  const [showDocumentForm, setShowDocumentForm] = useState(false);
+  const [refreshDocuments, setRefreshDocuments] = useState(0);
+
+  // Função para atualizar o estado de forma imutável
+  const updateState = useCallback((updates: Partial<CourseState>) => {
+    setState(prev => ({ ...prev, ...updates }));
+  }, []);
+
+  // Função principal de carregamento do curso
+  const loadCourseData = useCallback(async () => {
+    if (!id) {
+      updateState({ error: 'ID do curso não fornecido', loading: false });
+      return;
+    }
+
+    console.log('📚 Iniciando carregamento do curso:', id);
+    updateState({ loading: true, error: null });
+
+    try {
+      // 1. Primeiro, obter usuário autenticado
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError || !user) {
+        updateState({ 
+          error: 'Você precisa estar logado para acessar este curso', 
+          loading: false 
+        });
         return;
       }
+
+      console.log('👤 Usuário autenticado:', user.id);
+      updateState({ userId: user.id });
+
+      // 2. Buscar informações básicas do curso em paralelo
+      const [courseResponse, classesResponse] = await Promise.all([
+        supabase.from('courses').select('id, title').eq('id', id).single(),
+        supabase.from('classes').select('id').eq('course_id', id)
+      ]);
+
+      // Verificar se o curso existe
+      if (courseResponse.error || !courseResponse.data) {
+        updateState({ error: 'Curso não encontrado', loading: false });
+        return;
+      }
+
+      console.log('📖 Curso encontrado:', courseResponse.data.title);
+      const courseName = courseResponse.data.title;
+      updateState({ courseName });
+
+      // 3. Verificar matrícula em turmas (se houver)
+      let userClassId: string | null = null;
+      if (!classesResponse.error && classesResponse.data && classesResponse.data.length > 0) {
+        const classIds = classesResponse.data.map(c => c.id);
+        console.log('🎯 Verificando matrícula em', classIds.length, 'turmas...');
+        
+        const { data: enrollment, error: enrollmentError } = await supabase
+          .from('enrollments')
+          .select('class_id')
+          .eq('user_id', user.id)
+          .in('class_id', classIds)
+          .maybeSingle();
+
+        if (!enrollmentError && enrollment) {
+          userClassId = enrollment.class_id;
+          console.log('✅ Usuário matriculado na turma:', userClassId);
+        } else {
+          console.log('⚠️ Usuário não está matriculado em nenhuma turma');
+        }
+      }
+
+      updateState({ classId: userClassId });
+
+      // 4. Carregar dados do curso em paralelo
+      const [modulesData, documentsData] = await Promise.all([
+        loadModulesWithRetry(id, user.id),
+        loadDocuments(id)
+      ]);
+
+      // 5. Processar módulos com quizzes e anexos
+      const processedModules = await processModulesData(modulesData, user.id);
+      
+      // 6. Calcular progresso
+      const { totalLessons, completedLessonsCount } = countLessons(processedModules);
+      const calculatedProgress = totalLessons > 0 ? Math.round((completedLessonsCount / totalLessons) * 100) : 0;
+
+      // 7. Selecionar primeira aula disponível
+      const { firstModule, firstLesson } = selectFirstAvailableLesson(processedModules);
+
+      // 8. Verificar certificado se necessário
+      let isEligible = false;
+      let certId = null;
+      if (calculatedProgress === 100) {
+        const certData = await checkCertificate(user.id, id);
+        isEligible = certData.isEligible;
+        certId = certData.certificateId;
+      }
+
+      // Atualizar estado final
+      updateState({
+        modules: processedModules,
+        selectedModule: firstModule,
+        selectedLesson: firstLesson,
+        courseDocuments: documentsData,
+        progress: calculatedProgress,
+        isEligibleForCertificate: isEligible,
+        certificateId: certId,
+        loading: false
+      });
+
+      console.log('🎉 Carregamento do curso concluído com sucesso');
+
+    } catch (error) {
+      console.error('❌ Erro no carregamento do curso:', error);
+      updateState({ 
+        error: 'Erro ao carregar o curso. Tente novamente mais tarde.',
+        loading: false 
+      });
+    }
+  }, [id, updateState]);
+
+  // Função para carregar módulos com retry
+  const loadModulesWithRetry = async (courseId: string, userId: string, maxRetries = 3) => {
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
-        // Buscar informações do curso
-        const { data: courseData, error: courseError } = await supabase
-          .from('courses')
-          .select('id, title')
-          .eq('id', id)
-          .single();
-        if (courseError || !courseData) {
-          setError('Curso não encontrado');
-          setLoading(false);
-          return;
-        }
-        setCourseName(courseData.title);
-
-        // Buscar documentos do curso
-        try {
-            const docs = await documentService.getDocumentsByCourse(id);
-            setCourseDocuments(docs);
-        } catch (docError) {
-            console.error("Erro ao buscar documentos do curso:", docError);
-            // Não bloquear o carregamento do curso por causa disso
+        console.log(`📚 Tentativa ${attempt} de carregar módulos...`);
+        const modules = await moduleService.getModulesByCourseId(courseId, userId);
+        
+        if (modules && modules.length > 0) {
+          console.log(`✅ ${modules.length} módulos carregados na tentativa ${attempt}`);
+          return modules;
         }
         
-        // Obter usuário autenticado
-        const { data: { user }, error: userError } = await supabase.auth.getUser();
-        if (userError || !user) {
-          setError('Você precisa estar logado para acessar este curso');
-          setLoading(false);
-          return;
+        if (attempt < maxRetries) {
+          console.log(`⏳ Aguardando 500ms antes da próxima tentativa...`);
+          await new Promise(resolve => setTimeout(resolve, 500));
         }
-        
-        // Armazenar o ID do usuário para uso posterior
-        setUserId(user.id);
+      } catch (error) {
+        console.error(`❌ Erro na tentativa ${attempt}:`, error);
+        if (attempt === maxRetries) throw error;
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
+    return [];
+  };
 
-        // Buscar a turma do usuário para este curso
-        const { data: classes, error: classesError } = await supabase
-            .from('classes')
-            .select('id')
-            .eq('course_id', id);
+  // Função para carregar documentos
+  const loadDocuments = async (courseId: string) => {
+    try {
+      console.log('📄 Carregando documentos do curso...');
+      const docs = await documentService.getDocumentsByCourse(courseId);
+      console.log(`✅ ${docs.length} documentos carregados`);
+      return docs;
+    } catch (error) {
+      console.error('⚠️ Erro ao carregar documentos:', error);
+      return [];
+    }
+  };
 
-        if (!classesError && classes.length > 0) {
-            const classIds = classes.map(c => c.id);
-            const { data: enrollment, error: enrollmentError } = await supabase
-                .from('enrollments')
-                .select('class_id')
-                .eq('user_id', user.id)
-                .in('class_id', classIds)
+  // Função para processar módulos com quizzes e anexos
+  const processModulesData = async (modules: Module[], userId: string): Promise<ExtendedModule[]> => {
+    if (!modules || modules.length === 0) return [];
+
+    console.log('🔄 Processando módulos com quizzes e anexos...');
+    
+    return await Promise.all(modules.map(async (module) => {
+      try {
+        // Buscar dados de quiz e anexos em paralelo
+        const [quizResponse, lessonsData] = await Promise.all([
+          supabase.from('modules').select('has_quiz, quiz_data').eq('id', module.id).single(),
+          Promise.all((module.lessons || []).map(async (lesson) => {
+            try {
+              const { data: attachments } = await supabase
+                .from('lesson_attachments')
+                .select('*')
+                .eq('lesson_id', lesson.id);
+              
+              // Buscar progresso da aula
+              const { data: progress } = await supabase
+                .from('lesson_progress')
+                .select('completed')
+                .eq('user_id', userId)
+                .eq('lesson_id', lesson.id)
                 .single();
 
-            if (!enrollmentError && enrollment) {
-                setClassId(enrollment.class_id);
+              return {
+                ...lesson,
+                isCompleted: progress?.completed || false,
+                attachments: attachments ? attachments.map(att => ({
+                  id: att.id,
+                  lessonId: att.lesson_id,
+                  fileName: att.file_name,
+                  fileUrl: att.file_url,
+                  fileType: att.file_type,
+                  fileSize: att.file_size || 0,
+                  uploadedAt: att.created_at
+                })) : []
+              };
+            } catch (error) {
+              console.error(`⚠️ Erro ao processar aula ${lesson.id}:`, error);
+              return { ...lesson, isCompleted: false, attachments: [] };
             }
-        }
-        
-        // Buscar módulos e aulas
-        const mods = await moduleService.getModulesByCourseId(id, user.id);
-        
-        // Buscar informações adicionais: quizzes e anexos
-        const modsWithQuizzes = await Promise.all(mods.map(async (module) => {
-          try {
-            // Buscar informações de quiz para o módulo
-            const { data: quizData, error: quizError } = await supabase
-              .from('modules')
-              .select('has_quiz, quiz_data')
-              .eq('id', module.id)
-              .single();
-              
-            if (quizError) {
-              console.error(`Erro ao buscar quiz para o módulo ${module.id}:`, quizError);
-              return module;
-            }
-            
-            // Buscar anexos para todas as aulas do módulo
-            const lessonsWithAttachments = await Promise.all((module.lessons || []).map(async (lesson) => {
-              try {
-                const { data: attachments, error: attachmentsError } = await supabase
-                  .from('lesson_attachments')
-                  .select('*')
-                  .eq('lesson_id', lesson.id);
-                  
-                if (attachmentsError) {
-                  console.error(`Erro ao buscar anexos para a aula ${lesson.id}:`, attachmentsError);
-                  return lesson;
-                }
-                
-                return {
-                  ...lesson,
-                  attachments: attachments ? attachments.map(att => ({
-                    id: att.id,
-                    lessonId: att.lesson_id,
-                    fileName: att.file_name,
-                    fileUrl: att.file_url,
-                    fileType: att.file_type,
-                    fileSize: att.file_size || 0,
-                    uploadedAt: att.created_at
-                  })) : []
-                };
-              } catch (error) {
-                console.error(`Erro ao processar anexos para a aula ${lesson.id}:`, error);
-                return lesson;
-              }
-            }));
-            
-            return {
-              ...module,
-              hasQuiz: quizData?.has_quiz || false,
-              quizData: quizData?.quiz_data ? JSON.parse(quizData.quiz_data) : undefined,
-              lessons: lessonsWithAttachments
-            };
-          } catch (error) {
-            console.error(`Erro ao processar módulo ${module.id}:`, error);
-            return module;
-          }
-        }));
-        
-        const lessonsIds = modsWithQuizzes.flatMap(module => module.lessons ? module.lessons.map(lesson => lesson.id) : []);
-        
-        // Buscar progresso salvo no banco
-        const { data: completedLessons, error: completedLessonsError } = await supabase
-          .from('lesson_progress')
-          .select('lesson_id')
-          .eq('user_id', user.id)
-          .eq('completed', true)
-          .in('lesson_id', lessonsIds);
-        
-        const completedLessonsSet = new Set(completedLessons?.map(item => item.lesson_id) || []);
-        
-        const modsWithProgress = modsWithQuizzes.map(module => ({
+          }))
+        ]);
+
+        return {
           ...module,
-          lessons: module.lessons ? module.lessons.map(lesson => ({
-            ...lesson,
-            isCompleted: completedLessonsSet.has(lesson.id)
-          })) : []
-        }));
-        
-        setModules(modsWithProgress);
-
-        // Calcular progresso geral
-        const { totalLessons, completedLessonsCount } = countLessons(modsWithProgress);
-        const calculatedProgress = totalLessons > 0 ? Math.round((completedLessonsCount / totalLessons) * 100) : 0;
-        setProgress(calculatedProgress);
-        
-        // Verificar certificado se o progresso for 100%
-        if (calculatedProgress === 100) {
-          checkCertificate(user.id, id);
-        }
-
-        // Selecionar primeira aula disponível
-        if (modsWithProgress.length > 0) {
-          const firstModuleWithLessons = modsWithProgress.find(m => m.lessons && m.lessons.length > 0) || null;
-          if (firstModuleWithLessons) {
-            setSelectedModule(firstModuleWithLessons);
-            setSelectedLesson(firstModuleWithLessons.lessons[0]);
-          }
-        }
-
-        setLoading(false);
+          hasQuiz: quizResponse.data?.has_quiz || false,
+          quizData: quizResponse.data?.quiz_data ? JSON.parse(quizResponse.data.quiz_data) : undefined,
+          lessons: lessonsData
+        };
       } catch (error) {
-        console.error('Erro ao carregar módulos e aulas:', error);
-        setError('Erro ao carregar o curso. Tente novamente mais tarde.');
-        setLoading(false);
+        console.error(`⚠️ Erro ao processar módulo ${module.id}:`, error);
+        return { ...module, hasQuiz: false, lessons: module.lessons || [] };
       }
-    };
+    }));
+  };
 
-    fetchModulesAndLessons();
-  }, [id]);
-
-  // Função para contar aulas totais e concluídas
-  const countLessons = (mods = modules) => {
+  // Função para contar aulas
+  const countLessons = (modules: ExtendedModule[]) => {
     let totalLessons = 0;
     let completedLessonsCount = 0;
 
-    mods.forEach(module => {
+    modules.forEach(module => {
       if (module.lessons) {
         totalLessons += module.lessons.length;
         completedLessonsCount += module.lessons.filter(lesson => lesson.isCompleted).length;
@@ -261,10 +321,23 @@ const CoursePlayer = () => {
     return { totalLessons, completedLessonsCount };
   };
 
-  // Função para verificar se existe certificado
+  // Função para selecionar primeira aula
+  const selectFirstAvailableLesson = (modules: ExtendedModule[]) => {
+    const firstModuleWithLessons = modules.find(m => m.lessons && m.lessons.length > 0);
+    
+    if (firstModuleWithLessons) {
+      return {
+        firstModule: firstModuleWithLessons,
+        firstLesson: firstModuleWithLessons.lessons![0]
+      };
+    }
+    
+    return { firstModule: null, firstLesson: null };
+  };
+
+  // Função para verificar certificado
   const checkCertificate = async (userId: string, courseId: string) => {
     try {
-      // Verificar se já existe certificado
       const { data, error } = await supabase
         .from('certificates')
         .select('id')
@@ -272,138 +345,195 @@ const CoursePlayer = () => {
         .eq('course_id', courseId)
         .limit(1);
       
-      if (error) {
-        console.error('Erro ao verificar certificado:', error);
-        return;
+      if (!error && data && data.length > 0) {
+        return { isEligible: true, certificateId: data[0].id };
       }
       
-      if (data && data.length > 0) {
-        setCertificateId(data[0].id);
-        setIsEligibleForCertificate(true);
-      } else {
-        // Se não existe certificado, verificar elegibilidade
-        const { data: enrollmentData, error: enrollmentError } = await supabase
-          .from('enrollments')
-          .select('progress')
-          .eq('user_id', userId)
-          .eq('course_id', courseId)
-          .single();
-        
-        if (!enrollmentError && enrollmentData && enrollmentData.progress === 100) {
-          setIsEligibleForCertificate(true);
-        }
-      }
+      return { isEligible: true, certificateId: null };
     } catch (error) {
-      console.error('Erro ao verificar certificado:', error);
+      console.error('⚠️ Erro ao verificar certificado:', error);
+      return { isEligible: false, certificateId: null };
     }
   };
 
-  // Função para gerar certificado
+  // useEffect principal - carrega dados uma única vez
+  useEffect(() => {
+    loadCourseData();
+  }, [loadCourseData]);
+
+  // Função para selecionar uma aula
+  const handleSelectLesson = (module: ExtendedModule, lesson: ExtendedLesson) => {
+    console.log('📖 Selecionando aula:', lesson.title);
+    updateState({
+      selectedModule: module,
+      selectedLesson: lesson
+    });
+  };
+
+  // Função para marcar aula como concluída
+  const handleMarkAsCompleted = async () => {
+    if (!state.selectedLesson || !id || !state.userId) return;
+
+    try {
+      console.log(`✅ Marcando aula ${state.selectedLesson.id} como concluída...`);
+      await lessonProgressService.markLessonAsCompleted(state.userId, state.selectedLesson.id);
+      
+      // Atualizar módulos localmente
+      const updatedModules = state.modules.map(module => {
+        if (module.id === state.selectedModule?.id) {
+          return {
+            ...module,
+            lessons: module.lessons?.map(lesson => 
+              lesson.id === state.selectedLesson!.id 
+                ? { ...lesson, isCompleted: true } 
+                : lesson
+            )
+          };
+        }
+        return module;
+      });
+      
+      // Recalcular progresso
+      const { totalLessons, completedLessonsCount } = countLessons(updatedModules);
+      const newProgress = Math.round((completedLessonsCount / totalLessons) * 100);
+      
+      // Atualizar estado
+      updateState({
+        modules: updatedModules,
+        progress: newProgress,
+        selectedLesson: { ...state.selectedLesson, isCompleted: true }
+      });
+
+      // Atualizar progresso no banco
+      await supabase
+        .from('enrollments')
+        .update({ progress: newProgress })
+        .eq('user_id', state.userId)
+        .eq('course_id', id);
+
+      // Verificar se curso foi concluído
+      if (newProgress === 100) {
+        console.log('🎉 Curso 100% concluído!');
+        const certData = await checkCertificate(state.userId, id);
+        updateState({
+          isEligibleForCertificate: certData.isEligible,
+          certificateId: certData.certificateId
+        });
+        setTimeout(() => setShowCongratulations(true), 1000);
+      }
+
+      toast.success('Aula marcada como concluída!');
+    } catch (error) {
+      console.error('❌ Erro ao marcar aula como concluída:', error);
+      toast.error('Erro ao marcar aula como concluída. Tente novamente.');
+    }
+  };
+
+  // Navegação entre aulas
+  const canGoToPreviousLesson = () => {
+    if (!state.selectedModule || !state.selectedLesson || !state.selectedModule.lessons) return false;
+    const currentIdx = state.selectedModule.lessons.findIndex(l => l.id === state.selectedLesson!.id);
+    return currentIdx > 0;
+  };
+
+  const handlePreviousLesson = () => {
+    if (!state.selectedModule || !state.selectedLesson || !state.selectedModule.lessons) return;
+    const currentIdx = state.selectedModule.lessons.findIndex(l => l.id === state.selectedLesson!.id);
+    if (currentIdx > 0) {
+      updateState({ selectedLesson: state.selectedModule.lessons[currentIdx - 1] });
+    }
+  };
+
+  const canGoToNextLesson = () => {
+    if (!state.selectedModule || !state.selectedLesson || !state.selectedModule.lessons) return false;
+    const currentIdx = state.selectedModule.lessons.findIndex(l => l.id === state.selectedLesson!.id);
+    return currentIdx < state.selectedModule.lessons.length - 1;
+  };
+
+  const handleNextLesson = () => {
+    if (!state.selectedModule || !state.selectedLesson || !state.selectedModule.lessons) return;
+    const currentIdx = state.selectedModule.lessons.findIndex(l => l.id === state.selectedLesson!.id);
+    if (currentIdx < state.selectedModule.lessons.length - 1) {
+      updateState({ selectedLesson: state.selectedModule.lessons[currentIdx + 1] });
+    }
+  };
+
+  // Função para gerar/acessar certificado
   const generateCertificate = async () => {
-    if (!userId || !id) return;
+    if (!state.userId || !id) return null;
     
     try {
-      // Verificar se já existe certificado
-      const { data: existingCert, error: existingCertError } = await supabase
+      // Verificar se já existe
+      const { data: existingCert } = await supabase
         .from('certificates')
         .select('id')
-        .eq('user_id', userId)
+        .eq('user_id', state.userId)
         .eq('course_id', id)
         .limit(1);
       
-      if (existingCertError) {
-        console.error('Erro ao verificar certificado existente:', existingCertError);
-        toast.error('Erro ao verificar certificado');
-        return null;
-      }
-      
-      // Se já existe certificado, retornar o ID
       if (existingCert && existingCert.length > 0) {
-        setCertificateId(existingCert[0].id);
         return existingCert[0].id;
       }
       
-      // Buscar dados do usuário
-      const { data: userData, error: userError } = await supabase
-        .from('profiles')
-        .select('name')
-        .eq('id', userId)
-        .single();
+      // Buscar dados para criar certificado
+      const [userResponse, courseResponse] = await Promise.all([
+        supabase.from('profiles').select('name').eq('id', state.userId).single(),
+        supabase.from('courses').select('title, duration').eq('id', id).single()
+      ]);
       
-      if (userError) {
-        console.error('Erro ao buscar dados do usuário:', userError);
+      if (userResponse.error || courseResponse.error) {
         toast.error('Erro ao gerar certificado');
         return null;
       }
       
-      // Buscar dados do curso
-      const { data: courseData, error: courseError } = await supabase
-        .from('courses')
-        .select('title, duration')
-        .eq('id', id)
-        .single();
+      const userName = userResponse.data?.name || 'Aluno';
+      const courseTitle = courseResponse.data?.title || 'Curso';
+      let courseHours = 40;
       
-      if (courseError) {
-        console.error('Erro ao buscar dados do curso:', courseError);
-        toast.error('Erro ao gerar certificado');
-        return null;
-      }
-      
-      // Preparar dados para o certificado
-      const userName = userData?.name || 'Aluno';
-      const courseTitle = courseData?.title || 'Curso';
-      let courseHours = 40; // Valor padrão
-      
-      if (courseData?.duration) {
-        const hoursMatch = courseData.duration.match(/(\d+)\s*h/i);
+      if (courseResponse.data?.duration) {
+        const hoursMatch = courseResponse.data.duration.match(/(\d+)\s*h/i);
         if (hoursMatch && hoursMatch[1]) {
           courseHours = parseInt(hoursMatch[1], 10);
         }
       }
       
       // Criar certificado
-      const now = new Date().toISOString();
-      
       const { data: newCertificate, error: createError } = await supabase
         .from('certificates')
         .insert({
-          user_id: userId,
+          user_id: state.userId,
           course_id: id,
           user_name: userName,
           course_name: courseTitle,
           course_hours: courseHours,
-          issue_date: now
+          issue_date: new Date().toISOString()
         })
         .select('id')
         .single();
       
       if (createError) {
-        console.error('Erro ao criar certificado:', createError);
         toast.error('Erro ao gerar certificado');
         return null;
       }
       
       if (newCertificate) {
-        setCertificateId(newCertificate.id);
-        setIsEligibleForCertificate(true);
+        updateState({ certificateId: newCertificate.id });
         toast.success('Certificado gerado com sucesso!');
         return newCertificate.id;
       }
       
       return null;
     } catch (error) {
-      console.error('Erro ao gerar certificado:', error);
+      console.error('❌ Erro ao gerar certificado:', error);
       toast.error('Erro ao gerar certificado');
       return null;
     }
   };
 
-  // Função para navegar para a página do certificado
   const goToCertificate = async () => {
-    let certId = certificateId;
+    let certId = state.certificateId;
     
-    if (!certId && isEligibleForCertificate) {
-      // Gerar certificado se elegível mas ainda não gerado
+    if (!certId && state.isEligibleForCertificate) {
       certId = await generateCertificate();
     }
     
@@ -414,427 +544,376 @@ const CoursePlayer = () => {
     }
   };
 
-  // Função para selecionar uma aula
-  const handleSelectLesson = (mod: Module, lesson: Lesson) => {
-    setSelectedModule(mod);
-    setSelectedLesson(lesson);
-  };
+  // Renderizar diálogo de congratulações
+  const renderCongratulationsDialog = () => (
+    <Dialog open={showCongratulations} onOpenChange={setShowCongratulations}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Award className="h-6 w-6 text-yellow-500" />
+            <span>Parabéns! Você concluiu o curso</span>
+          </DialogTitle>
+          <DialogDescription>
+            Você completou todas as aulas de <strong>{state.courseName}</strong> e está 
+            elegível para receber seu certificado de conclusão.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col items-center justify-center py-4">
+          <Award className="h-24 w-24 text-yellow-500 mb-4" />
+          <p className="text-center mb-4">
+            {state.certificateId 
+              ? "Seu certificado já está disponível e você pode acessá-lo a qualquer momento."
+              : "Estamos gerando seu certificado, isso pode levar alguns instantes."}
+          </p>
+        </div>
+        <DialogFooter className="flex flex-col sm:flex-row gap-2 sm:justify-between">
+          <Button variant="outline" onClick={() => setShowCongratulations(false)}>
+            Continuar explorando o curso
+          </Button>
+          <Button 
+            onClick={goToCertificate} 
+            className="gap-2"
+            disabled={!state.isEligibleForCertificate}
+          >
+            <Award className="h-4 w-4" /> 
+            Ver meu certificado
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 
-  // Função para marcar aula como concluída
-  const handleMarkAsCompleted = async () => {
-    if (!selectedLesson || !id || !userId) return;
-
-    try {
-      // Marcar a aula como concluída no banco de dados
-      console.log(`Marcando aula ${selectedLesson.id} como concluída para usuário ${userId}`);
-      await lessonProgressService.markLessonAsCompleted(userId, selectedLesson.id);
-      
-      // Atualizar o estado local
-      const updatedModules = modules.map(module => {
-        if (module.id === selectedModule?.id) {
-          return {
-            ...module,
-            lessons: module.lessons?.map(lesson => 
-              lesson.id === selectedLesson.id 
-                ? { ...lesson, isCompleted: true } 
-                : lesson
-            )
-          };
-        }
-        return module;
-      });
-      
-      setModules(updatedModules);
-      
-      // Recalcular o progresso
-      const { totalLessons, completedLessonsCount } = countLessons(updatedModules);
-      const calculatedProgress = Math.round((completedLessonsCount / totalLessons) * 100);
-      setProgress(calculatedProgress);
-      
-      // Atualizar o progresso na matrícula
-      try {
-        const { error } = await supabase
-          .from('enrollments')
-          .update({ progress: calculatedProgress })
-          .eq('user_id', userId)
-          .eq('course_id', id);
-        
-        if (error) {
-          console.error('Erro ao atualizar matrícula:', error);
-        } else {
-          console.log('Matrícula atualizada com sucesso');
-          
-          // Verificar se o curso foi concluído
-          if (calculatedProgress === 100) {
-            console.log('Curso 100% concluído, iniciando verificação de certificado...');
-            setCourseCompletedRecently(true);
-            
-            // Verificar certificado
-            await checkCertificate(userId, id);
-            
-            // Mostrar o modal de parabéns após um pequeno atraso
-            setTimeout(() => {
-              setShowCongratulations(true);
-            }, 1000);
-          }
-        }
-      } catch (error) {
-        console.error('Erro ao obter usuário:', error);
-      }
-      
-      toast.success('Aula marcada como concluída!');
-    } catch (error) {
-      console.error('Erro ao marcar aula como concluída:', error);
-      toast.error('Erro ao marcar aula como concluída. Tente novamente.');
-    }
-  };
-
-  // Verificar se pode navegar para a aula anterior
-  const canGoToPreviousLesson = () => {
-    if (!selectedModule || !selectedLesson || !selectedModule.lessons) return false;
-    const currentLessonIdx = selectedModule.lessons.findIndex(l => l.id === selectedLesson.id);
-    return currentLessonIdx > 0;
-  };
-
-  // Navegar para a aula anterior
-  const handlePreviousLesson = () => {
-    if (!selectedModule || !selectedLesson || !selectedModule.lessons) return;
-    const currentLessonIdx = selectedModule.lessons.findIndex(l => l.id === selectedLesson.id);
-    if (currentLessonIdx > 0) {
-      setSelectedLesson(selectedModule.lessons[currentLessonIdx - 1]);
-    }
-  };
-
-  // Verificar se pode navegar para a próxima aula
-  const canGoToNextLesson = () => {
-    if (!selectedModule || !selectedLesson || !selectedModule.lessons) return false;
-    const currentLessonIdx = selectedModule.lessons.findIndex(l => l.id === selectedLesson.id);
-    return currentLessonIdx < selectedModule.lessons.length - 1;
-  };
-
-  // Navegar para a próxima aula
-  const handleNextLesson = () => {
-    if (!selectedModule || !selectedLesson || !selectedModule.lessons) return;
-    const currentLessonIdx = selectedModule.lessons.findIndex(l => l.id === selectedLesson.id);
-    if (currentLessonIdx < selectedModule.lessons.length - 1) {
-      setSelectedLesson(selectedModule.lessons[currentLessonIdx + 1]);
-    }
-  };
-
-  // Renderizar o diálogo de congratulações
-  const renderCongratulationsDialog = () => {
+  // Loading state
+  if (state.loading) {
     return (
-      <Dialog open={showCongratulations} onOpenChange={setShowCongratulations}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Award className="h-6 w-6 text-yellow-500" />
-              <span>Parabéns! Você concluiu o curso</span>
-            </DialogTitle>
-            <DialogDescription>
-              Você completou todas as aulas de <strong>{courseName}</strong> e está 
-              elegível para receber seu certificado de conclusão.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col items-center justify-center py-4">
-            <Award className="h-24 w-24 text-yellow-500 mb-4" />
-            <p className="text-center mb-4">
-              {certificateId 
-                ? "Seu certificado já está disponível e você pode acessá-lo a qualquer momento."
-                : "Estamos gerando seu certificado, isso pode levar alguns instantes."}
-            </p>
-          </div>
-          <DialogFooter className="flex flex-col sm:flex-row gap-2 sm:justify-between">
-            <Button variant="outline" onClick={() => setShowCongratulations(false)}>
-              Continuar explorando o curso
-            </Button>
-            <Button 
-              onClick={goToCertificate} 
-              className="gap-2"
-              disabled={!isEligibleForCertificate}
-            >
-              <Award className="h-4 w-4" /> 
-              Ver meu certificado
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin h-12 w-12 border-4 border-primary rounded-full border-t-transparent mx-auto"></div>
+          <p className="mt-4 text-lg">Carregando curso...</p>
+        </div>
+      </div>
     );
-  };
+  }
+
+  // Error state
+  if (state.error) {
+    return (
+      <div className="container py-6">
+        <div className="p-4 mb-4 bg-red-100 border border-red-400 text-red-700 rounded">
+          {state.error}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="container py-6">
-      {/* Renderizar o diálogo de congratulações */}
       {renderCongratulationsDialog()}
 
-      {loading ? (
-        <div className="flex min-h-screen items-center justify-center">
-          <div className="text-center">
-            <div className="animate-spin h-12 w-12 border-4 border-primary rounded-full border-t-transparent mx-auto"></div>
-            <p className="mt-4 text-lg">Carregando curso...</p>
-          </div>
-        </div>
-      ) : error ? (
-        <div className="p-4 mb-4 bg-red-100 border border-red-400 text-red-700 rounded">
-          {error}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {/* Barra lateral com módulos e aulas */}
-          <div className="md:col-span-1">
-            <Card className="h-full max-h-[80vh] overflow-y-auto">
-              <div className="p-4">
-                <h2 className="text-xl font-bold mb-2">Módulos & Aulas</h2>
-                
-                {/* Progresso do curso */}
-                <div className="mb-4">
-                  <div className="flex justify-between items-center mb-1">
-                    <span className="text-sm font-medium">Seu progresso</span>
-                    <span className="text-sm font-medium">{progress}%</span>
-                  </div>
-                  <Progress value={progress} className="h-3" />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {/* Barra lateral com módulos e aulas */}
+        <div className="md:col-span-1">
+          <Card className="h-full max-h-[80vh] overflow-y-auto">
+            <div className="p-4">
+              <h2 className="text-xl font-bold mb-2">Módulos & Aulas</h2>
+              
+              {/* Progresso do curso */}
+              <div className="mb-4">
+                <div className="flex justify-between items-center mb-1">
+                  <span className="text-sm font-medium">Seu progresso</span>
+                  <span className="text-sm font-medium">{state.progress}%</span>
                 </div>
-                
-                {/* Alerta quando curso está concluído */}
-                {progress === 100 && (
-                  <Alert className="mb-6 bg-green-50 border-green-200 shadow-md">
-                    <div className="flex items-center gap-3">
-                      <CheckCircle className="h-6 w-6 text-green-600" />
-                      <div>
-                        <AlertTitle className="text-green-800 text-lg font-bold">Parabéns! Curso concluído!</AlertTitle>
-                        <AlertDescription className="text-green-700">
-                          <p className="my-1">Você completou todas as aulas deste curso. {courseName && <span>Seu progresso em <strong>{courseName}</strong> está 100% completo.</span>}</p>
-                          
-                          {isEligibleForCertificate ? (
-                            <div className="mt-3 flex items-center gap-2">
-                              <Award className="h-5 w-5 text-yellow-500" />
-                              <span>Seu certificado está disponível!</span>
-                              <Button 
-                                variant="default" 
-                                size="sm"
-                                className="ml-2 bg-green-600 hover:bg-green-700 flex items-center gap-1"
-                                onClick={goToCertificate}
-                              >
-                                <Award className="h-4 w-4" /> Ver meu certificado
-                              </Button>
-                            </div>
-                          ) : (
-                            <p className="mt-2 text-amber-600">
-                              Seu certificado está sendo processado e estará disponível em breve.
-                            </p>
-                          )}
-                        </AlertDescription>
-                      </div>
+                <Progress value={state.progress} className="h-3" />
+              </div>
+              
+              {/* Alerta quando curso está concluído */}
+              {state.progress === 100 && (
+                <Alert className="mb-6 bg-green-50 border-green-200 shadow-md">
+                  <div className="flex items-center gap-3">
+                    <CheckCircle className="h-6 w-6 text-green-600" />
+                    <div>
+                      <AlertTitle className="text-green-800 text-lg font-bold">Parabéns! Curso concluído!</AlertTitle>
+                      <AlertDescription className="text-green-700">
+                        <p className="my-1">Você completou todas as aulas deste curso. {state.courseName && <span>Seu progresso em <strong>{state.courseName}</strong> está 100% completo.</span>}</p>
+                        
+                        {state.isEligibleForCertificate ? (
+                          <div className="mt-3 flex items-center gap-2">
+                            <Award className="h-5 w-5 text-yellow-500" />
+                            <span>Seu certificado está disponível!</span>
+                            <Button 
+                              variant="default" 
+                              size="sm"
+                              className="ml-2 bg-green-600 hover:bg-green-700 flex items-center gap-1"
+                              onClick={goToCertificate}
+                            >
+                              <Award className="h-4 w-4" /> Ver meu certificado
+                            </Button>
+                          </div>
+                        ) : (
+                          <p className="mt-2 text-amber-600">
+                            Seu certificado está sendo processado e estará disponível em breve.
+                          </p>
+                        )}
+                      </AlertDescription>
                     </div>
-                  </Alert>
-                )}
-                
-                {/* Lista de módulos e aulas */}
-                <div className="space-y-4">
-                  {modules.map((module) => (
+                  </div>
+                </Alert>
+              )}
+              
+              {/* Lista de módulos e aulas */}
+              <div className="space-y-4">
+                {state.modules && state.modules.length > 0 ? (
+                  state.modules.map((module) => (
                     <div key={module.id} className="border rounded-md overflow-hidden">
                       <div 
                         className={`p-3 font-medium cursor-pointer ${
-                          selectedModule?.id === module.id 
+                          state.selectedModule?.id === module.id 
                             ? 'bg-primary text-primary-foreground' 
                             : 'bg-muted hover:bg-muted/80'
                         }`}
-                        onClick={() => setSelectedModule(module)}
+                        onClick={() => updateState({ selectedModule: module })}
                       >
                         {module.title}
                       </div>
-                      
-                      {selectedModule?.id === module.id && (
-                        <div className="p-2 bg-background">
-                          {module.lessons && module.lessons.length > 0 ? (
-                            <ul className="space-y-1">
-                              {module.lessons.map((lesson) => (
-                                <li 
-                                  key={lesson.id} 
-                                  className={`p-2 rounded-md cursor-pointer flex items-center justify-between ${
-                                    selectedLesson?.id === lesson.id 
-                                      ? 'bg-primary/10 font-medium' 
-                                      : 'hover:bg-muted'
-                                  }`}
-                                  onClick={() => handleSelectLesson(module, lesson)}
-                                >
-                                  <span>{lesson.title}</span>
-                                  {lesson.isCompleted && (
-                                    <CheckCircle className="h-4 w-4 text-green-500 ml-2" />
-                                  )}
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <p className="text-sm text-muted-foreground p-2">Nenhuma aula disponível</p>
-                          )}
-                        </div>
-                      )}
+                    
+                    {state.selectedModule?.id === module.id && (
+                      <div className="p-2 bg-background">
+                        {module.lessons && module.lessons.length > 0 ? (
+                          <ul className="space-y-1">
+                            {module.lessons.map((lesson) => (
+                              <li 
+                                key={lesson.id} 
+                                className={`p-2 rounded-md cursor-pointer flex items-center justify-between ${
+                                  state.selectedLesson?.id === lesson.id 
+                                    ? 'bg-primary/10 font-medium' 
+                                    : 'hover:bg-muted'
+                                }`}
+                                onClick={() => handleSelectLesson(module, lesson)}
+                              >
+                                <span>{lesson.title}</span>
+                                {lesson.isCompleted && (
+                                  <CheckCircle className="h-4 w-4 text-green-500 ml-2" />
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-sm text-muted-foreground p-2">Nenhuma aula disponível</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))
+              ) : (
+                <div className="text-center p-4">
+                  <p className="text-muted-foreground">Nenhum módulo disponível</p>
+                  <p className="text-sm text-muted-foreground mt-2">Verifique se você está matriculado neste curso</p>
+                </div>
+              )}
+              </div>
+            </div>
+          </Card>
+        </div>
+        
+        {/* Conteúdo da aula */}
+        <div className="md:col-span-2">
+          {/* Documentos do curso - sempre visível quando há documentos */}
+          {state.courseDocuments.length > 0 && (
+            <Card className="mb-6">
+              <div className="p-4">
+                <h2 className="text-xl font-semibold mb-2">Documentos do Curso</h2>
+                <div className="space-y-2">
+                  {state.courseDocuments.map((doc) => (
+                    <div key={doc.id} className="flex items-center p-2 border rounded hover:bg-muted">
+                      <FileText className="h-5 w-5 mr-2 text-muted-foreground" />
+                      <a
+                        href={doc.documentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-blue-600 hover:underline flex-1"
+                      >
+                        {doc.documentName}
+                      </a>
                     </div>
                   ))}
                 </div>
               </div>
             </Card>
-          </div>
-          
-          {/* Conteúdo da aula */}
-          <div className="md:col-span-2">
-            {courseDocuments.length > 0 && (
-                <Card className="mb-6">
-                    <div className="p-4">
-                        <h2 className="text-xl font-semibold mb-2">Documentos do Curso</h2>
-                        <div className="space-y-2">
-                            {courseDocuments.map((doc) => (
-                                <div key={doc.id} className="flex items-center p-2 border rounded hover:bg-muted">
-                                    <FileText className="h-5 w-5 mr-2 text-muted-foreground" />
-                                    <a
-                                        href={doc.documentUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-blue-600 hover:underline flex-1"
-                                    >
-                                        {doc.documentName}
-                                    </a>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                </Card>
-            )}
+          )}
 
-            {classId && userId && (
-                <Card className="mb-6">
-                    <div className="p-4">
-                        <AcademicWorkSubmission classId={classId} userId={userId} />
-                    </div>
-                </Card>
-            )}
-
-            {selectedLesson ? (
-              <div className="space-y-4">
-                <Card>
-                  <div className="p-4">
-                    <h1 className="text-2xl font-bold">{selectedLesson.title}</h1>
-                    {selectedModule && <p className="text-muted-foreground">Módulo: {selectedModule.title}</p>}
-                    
-                    {selectedLesson.videoUrl ? (
-                      <div className="mt-4">
-                        <VideoPlayer url={selectedLesson.videoUrl} />
-                      </div>
-                    ) : (
-                      <div className="mt-4 p-4 border rounded bg-muted">
-                        <p>Esta aula não possui vídeo.</p>
-                      </div>
-                    )}
-                    
-                    {selectedLesson.content && (
-                      <div className="mt-6 prose max-w-none">
-                        <h2 className="text-xl font-semibold mb-2">Conteúdo da Aula</h2>
-                        <div dangerouslySetInnerHTML={{ __html: selectedLesson.content }} />
-                      </div>
-                    )}
-                    
-                    {/* Exibir anexos da aula */}
-                    {selectedLesson.attachments && selectedLesson.attachments.length > 0 && (
-                      <div className="mt-6">
-                        <h2 className="text-xl font-semibold mb-2">Documentos</h2>
-                        <div className="space-y-2">
-                          {selectedLesson.attachments.map((attachment) => (
-                            <div key={attachment.id} className="flex items-center p-2 border rounded hover:bg-muted">
-                              <FileText className="h-5 w-5 mr-2" />
-                              <a 
-                                href={attachment.fileUrl} 
-                                target="_blank" 
-                                rel="noopener noreferrer"
-                                className="text-blue-600 hover:underline flex-1"
-                              >
-                                {attachment.fileName}
-                              </a>
-                              <span className="text-xs text-muted-foreground">
-                                {(attachment.fileSize / 1024).toFixed(2)} KB
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    
-                    {/* Exibir quiz do módulo */}
-                    {selectedModule?.hasQuiz && selectedModule?.quizData && (
-                      <div className="mt-6 p-4 border rounded bg-muted">
-                        <h2 className="text-xl font-semibold mb-2 flex items-center">
-                          <ClipboardCheck className="h-5 w-5 mr-2" />
-                          Quiz: {selectedModule.quizData.title || 'Avaliação do Módulo'}
-                        </h2>
-                        <p className="mb-4">{selectedModule.quizData.description || 'Teste seus conhecimentos neste módulo.'}</p>
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="text-sm"><strong>Nota mínima:</strong> {selectedModule.quizData.passingScore}%</p>
-                            {selectedModule.quizData.timeLimit && (
-                              <p className="text-sm"><strong>Tempo:</strong> {selectedModule.quizData.timeLimit} minutos</p>
-                            )}
-                            <p className="text-sm"><strong>Questões:</strong> {selectedModule.quizData.questions?.length || 0}</p>
-                          </div>
-                          <Button 
-                            onClick={() => navigate(`/aluno/curso/${id}/quiz/${selectedModule.id}`)}
-                            className="bg-blue-600 hover:bg-blue-700"
-                          >
-                            Iniciar Quiz
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                    
-                    <div className="mt-6 flex justify-between items-center">
-                      <Button 
-                        variant="outline" 
-                        onClick={handlePreviousLesson}
-                        disabled={!canGoToPreviousLesson()}
-                      >
-                        Aula Anterior
-                      </Button>
-                      
-                      <Button 
-                        onClick={handleMarkAsCompleted}
-                        className="bg-green-600 hover:bg-green-700 flex items-center gap-2"
-                        disabled={selectedLesson.isCompleted}
-                      >
-                        {selectedLesson.isCompleted ? (
-                          <>
-                            <CheckCircle className="h-4 w-4" />
-                            Aula Concluída
-                          </>
-                        ) : (
-                          <>Marcar como Concluída</>
-                        )}
-                      </Button>
-                      
-                      <Button 
-                        variant="default" 
-                        onClick={handleNextLesson}
-                        disabled={!canGoToNextLesson()}
-                        className="flex items-center gap-1"
-                      >
-                        Próxima Aula
-                        <ChevronRight className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </Card>
-              </div>
-            ) : (
+          {state.selectedLesson ? (
+            <div className="space-y-4">
               <Card>
-                <div className="p-6 text-center">
-                  <h2 className="text-xl font-semibold mb-2">Nenhuma aula selecionada</h2>
-                  <p className="text-muted-foreground">
-                    Selecione uma aula na barra lateral para começar a estudar.
-                  </p>
+                <div className="p-4">
+                  <h1 className="text-2xl font-bold">{state.selectedLesson.title}</h1>
+                  {state.selectedModule && <p className="text-muted-foreground">Módulo: {state.selectedModule.title}</p>}
+                  
+                  {state.selectedLesson.videoUrl ? (
+                    <div className="mt-4">
+                      <VideoPlayer url={state.selectedLesson.videoUrl} />
+                    </div>
+                  ) : (
+                    <div className="mt-4 p-4 border rounded bg-muted">
+                      <p>Esta aula não possui vídeo.</p>
+                    </div>
+                  )}
+                  
+                  {state.selectedLesson.content && (
+                    <div className="mt-6 prose max-w-none">
+                      <h2 className="text-xl font-semibold mb-2">Conteúdo da Aula</h2>
+                      <div dangerouslySetInnerHTML={{ __html: state.selectedLesson.content }} />
+                    </div>
+                  )}
+                  
+                  {/* Anexos da aula */}
+                  {state.selectedLesson.attachments && state.selectedLesson.attachments.length > 0 && (
+                    <div className="mt-6">
+                      <h2 className="text-xl font-semibold mb-2">Documentos</h2>
+                      <div className="space-y-2">
+                        {state.selectedLesson.attachments.map((attachment) => (
+                          <div key={attachment.id} className="flex items-center p-2 border rounded hover:bg-muted">
+                            <FileText className="h-5 w-5 mr-2" />
+                            <a 
+                              href={attachment.fileUrl} 
+                              target="_blank" 
+                              rel="noopener noreferrer"
+                              className="text-blue-600 hover:underline flex-1"
+                            >
+                              {attachment.fileName}
+                            </a>
+                            <span className="text-xs text-muted-foreground">
+                              {(attachment.fileSize / 1024).toFixed(2)} KB
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  
+                  {/* Quiz do módulo */}
+                  {state.selectedModule?.hasQuiz && state.selectedModule?.quizData && (
+                    <div className="mt-6 p-4 border rounded bg-muted">
+                      <h2 className="text-xl font-semibold mb-2 flex items-center">
+                        <ClipboardCheck className="h-5 w-5 mr-2" />
+                        Quiz: {state.selectedModule.quizData.title || 'Avaliação do Módulo'}
+                      </h2>
+                      <p className="mb-4">{state.selectedModule.quizData.description || 'Teste seus conhecimentos neste módulo.'}</p>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-sm"><strong>Nota mínima:</strong> {state.selectedModule.quizData.passingScore}%</p>
+                          {state.selectedModule.quizData.timeLimit && (
+                            <p className="text-sm"><strong>Tempo:</strong> {state.selectedModule.quizData.timeLimit} minutos</p>
+                          )}
+                          <p className="text-sm"><strong>Questões:</strong> {state.selectedModule.quizData.questions?.length || 0}</p>
+                        </div>
+                        <Button 
+                          onClick={() => navigate(`/aluno/curso/${id}/quiz/${state.selectedModule!.id}`)}
+                          className="bg-blue-600 hover:bg-blue-700"
+                        >
+                          Iniciar Quiz
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                  
+                  {/* Navegação entre aulas */}
+                  <div className="mt-6 flex justify-between items-center">
+                    <Button 
+                      variant="outline" 
+                      onClick={handlePreviousLesson}
+                      disabled={!canGoToPreviousLesson()}
+                    >
+                      Aula Anterior
+                    </Button>
+                    
+                    <Button 
+                      onClick={handleMarkAsCompleted}
+                      className="bg-green-600 hover:bg-green-700 flex items-center gap-2"
+                      disabled={state.selectedLesson.isCompleted}
+                    >
+                      {state.selectedLesson.isCompleted ? (
+                        <>
+                          <CheckCircle className="h-4 w-4" />
+                          Aula Concluída
+                        </>
+                      ) : (
+                        <>Marcar como Concluída</>
+                      )}
+                    </Button>
+                    
+                    <Button 
+                      variant="default" 
+                      onClick={handleNextLesson}
+                      disabled={!canGoToNextLesson()}
+                      className="flex items-center gap-1"
+                    >
+                      Próxima Aula
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  
+                  {/* Seção de Documentos Acadêmicos - SEMPRE VISÍVEL quando há aula selecionada */}
+                  <div className="mt-6 border-t pt-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="text-lg font-semibold">Documentos Acadêmicos</h3>
+                      <Button 
+                        variant="outline"
+                        onClick={() => setShowDocumentForm(!showDocumentForm)}
+                        className="flex items-center gap-2"
+                      >
+                        <Upload className="h-4 w-4" />
+                        {showDocumentForm ? 'Ocultar Formulário' : 'Enviar Documento'}
+                      </Button>
+                    </div>
+                    
+                    {/* Lista de documentos sempre visível */}
+                    <div className="mb-4">
+                      {state.classId && state.userId ? (
+                        <AcademicWorksList 
+                          classId={state.classId} 
+                          userId={state.userId} 
+                          key={refreshDocuments}
+                        />
+                      ) : (
+                        <div className="text-center p-4 border rounded bg-muted">
+                          <p className="text-muted-foreground">
+                            {!state.userId ? 'Faça login para ver seus documentos' : 'Você não está matriculado em uma turma deste curso'}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                    
+                    {/* Formulário de envio (condicional) */}
+                    {showDocumentForm && state.classId && state.userId && (
+                      <Card className="border-2 border-primary/20">
+                        <div className="p-4">
+                          <AcademicWorkSubmission 
+                            classId={state.classId} 
+                            userId={state.userId} 
+                            onUploadSuccess={() => {
+                              setRefreshDocuments(prev => prev + 1);
+                              setShowDocumentForm(false);
+                            }}
+                          />
+                        </div>
+                      </Card>
+                    )}
+                  </div>
                 </div>
               </Card>
-            )}
-          </div>
+            </div>
+          ) : (
+            <Card>
+              <div className="p-6 text-center">
+                <h2 className="text-xl font-semibold mb-2">Nenhuma aula selecionada</h2>
+                <p className="text-muted-foreground">
+                  Selecione uma aula na barra lateral para começar a estudar.
+                </p>
+              </div>
+            </Card>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 };
