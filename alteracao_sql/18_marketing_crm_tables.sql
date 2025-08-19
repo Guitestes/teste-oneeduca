@@ -1,4 +1,3 @@
-
 -- ===================================================================
 -- MÓDULO DE GESTÃO DE MARKETING E CRM
 -- ===================================================================
@@ -20,7 +19,7 @@ CREATE TABLE IF NOT EXISTS public.leads (
     converted_to_user_id UUID REFERENCES public.profiles(id),
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    
+
     -- Campos para tracking de campanha
     utm_source TEXT,
     utm_medium TEXT,
@@ -74,7 +73,7 @@ CREATE TABLE IF NOT EXISTS public.campaign_metrics (
     enrollments INTEGER DEFAULT 0,
     revenue DECIMAL(10,2) DEFAULT 0,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    
+
     UNIQUE(campaign_id, metric_date)
 );
 
@@ -114,7 +113,7 @@ CREATE TABLE IF NOT EXISTS public.email_list_contacts (
     status TEXT DEFAULT 'subscribed' CHECK (status IN ('subscribed', 'unsubscribed', 'bounced')),
     subscribed_at TIMESTAMPTZ DEFAULT NOW(),
     unsubscribed_at TIMESTAMPTZ,
-    
+
     UNIQUE(list_id, email)
 );
 
@@ -207,11 +206,11 @@ DECLARE
 BEGIN
     -- Buscar dados do lead
     SELECT * INTO lead_record FROM public.leads WHERE id = lead_uuid;
-    
+
     IF NOT FOUND THEN
         RETURN 0;
     END IF;
-    
+
     -- Pontuação baseada na origem
     CASE lead_record.source
         WHEN 'Google Ads' THEN score := score + 10;
@@ -220,17 +219,17 @@ BEGIN
         WHEN 'Site' THEN score := score + 5;
         ELSE score := score + 3;
     END CASE;
-    
+
     -- Pontuação baseada em interações
     SELECT COUNT(*) INTO interaction_count 
     FROM public.lead_interactions 
     WHERE lead_id = lead_uuid;
-    
+
     score := score + (interaction_count * 5);
-    
+
     -- Atualizar o score no banco
     UPDATE public.leads SET score = score WHERE id = lead_uuid;
-    
+
     RETURN score;
 END;
 $$ LANGUAGE plpgsql;
@@ -250,7 +249,7 @@ BEGIN
         converted_to_user_id = user_uuid,
         updated_at = NOW()
     WHERE id = lead_uuid;
-    
+
     RETURN FOUND;
 END;
 $$ LANGUAGE plpgsql;
