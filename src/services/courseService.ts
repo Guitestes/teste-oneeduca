@@ -205,14 +205,32 @@ export const courseService = {
       if (courseError) throw courseError;
       if (!courseData) return null;
 
-      // Buscar módulos e aulas
+      // Buscar módulos
       const { data: modulesData, error: modulesError } = await supabase
         .from('modules')
-        .select('*, lessons(*)')
+        .select('*')
         .eq('course_id', courseId)
         .order('order_number', { ascending: true });
 
       if (modulesError) throw modulesError;
+
+      // Buscar aulas para cada módulo
+      const modulesWithLessons = await Promise.all(
+        (modulesData || []).map(async (module) => {
+          const { data: lessonsData, error: lessonsError } = await supabase
+            .from('lessons')
+            .select('*')
+            .eq('module_id', module.id)
+            .order('order_number', { ascending: true });
+
+          if (lessonsError) {
+            console.warn(`Erro ao buscar aulas do módulo ${module.id}:`, lessonsError);
+            return { ...module, lessons: [] };
+          }
+
+          return { ...module, lessons: lessonsData || [] };
+        })
+      );
 
       // Buscar turmas e matrículas
       const { data: classesData, error: classesError } = await supabase
@@ -224,7 +242,7 @@ export const courseService = {
 
       const enrollmentsCount = classesData?.reduce((acc: number, currentClass: any) => acc + (currentClass.enrollments?.length || 0), 0) || 0;
 
-      const modules = (Array.isArray(modulesData) ? modulesData : []).map((mod: any) => ({
+      const modules = (Array.isArray(modulesWithLessons) ? modulesWithLessons : []).map((mod: any) => ({
         ...mod,
         courseId: courseData.id,
         order: mod.order_number || 0,

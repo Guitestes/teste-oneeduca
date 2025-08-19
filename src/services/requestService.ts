@@ -2,10 +2,14 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
 export interface RequestData {
-  user_id: string;
+  id?: string;
+  user_id?: string; // Tornar opcional, pois será adicionado pelo serviço
   request_type: string;
   subject: string;
   description?: string;
+  status?: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export const requestService = {
@@ -111,3 +115,81 @@ export const requestService = {
     toast.success("Ação automática executada com sucesso!");
   }
 };
+
+// Função para criar uma nova solicitação administrativa
+export const createRequest = async (requestData: Omit<RequestData, 'user_id' | 'id' | 'created_at' | 'updated_at' | 'status'>) => {
+  // 1. Obter o usuário logado diretamente do Supabase
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+
+  // 2. Verificar se o usuário está autenticado
+  if (userError || !user) {
+    console.error('Erro ao obter usuário ou usuário não autenticado:', userError?.message);
+    throw new Error('Você precisa estar logado para criar uma solicitação.');
+  }
+
+  // 3. Verificar se o perfil do usuário existe na tabela profiles
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('id')
+    .eq('id', user.id)
+    .single();
+
+  // 4. Se o perfil não existir, criar um
+  if (profileError && profileError.code === 'PGRST116') {
+    console.log('Perfil não encontrado, criando perfil para o usuário:', user.id);
+    
+    const { error: createProfileError } = await supabase
+      .from('profiles')
+      .insert({
+        id: user.id,
+        name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Usuário',
+        email: user.email,
+        role: user.user_metadata?.role || 'student'
+      });
+    
+    if (createProfileError) {
+      console.error('Erro ao criar perfil:', createProfileError);
+      throw new Error(`Erro ao criar perfil do usuário: ${createProfileError.message}`);
+    }
+    
+    console.log('Perfil criado com sucesso para o usuário:', user.id);
+  } else if (profileError) {
+    console.error('Erro ao verificar perfil:', profileError);
+    throw new Error(`Erro ao verificar perfil do usuário: ${profileError.message}`);
+  }
+
+  // 5. Montar o objeto completo da solicitação com o ID do usuário
+  const newRequest = {
+    ...requestData,
+    user_id: user.id,
+    status: 'open' // Usar o valor padrão da tabela
+  };
+
+  // 6. Inserir a solicitação no banco de dados
+  const { data, error } = await supabase
+    .from('administrative_requests')
+    .insert([newRequest])
+    .select()
+    .single(); // .single() para retornar o objeto inserido
+
+  if (error) {
+    console.error('Erro detalhado ao criar solicitação:', error);
+    // Lançar um erro mais descritivo ajuda na depuração no frontend
+    throw new Error(`Erro ao criar solicitação: ${error.message}`);
+  }
+
+  return data;
+};
+
+// Função para buscar todas as solicitações (geralmente para admins)
+export const getAllRequests = async () => {
+  const { data, error } = await supabase
+    .from('administrative_requests')
+    .select('*, user:profiles!user_id(name, email)');
+
+  if (error) {
+    toast.error(`Failed to fetch requests: ${error.message}`);
+    throw error;
+  }
+  return data;
+}

@@ -56,3 +56,32 @@ export const clearAuthCacheManually = () => {
     console.error('Erro ao limpar o cache de autenticação:', e);
   }
 };
+
+/**
+ * Limpa o cache de erros que pode estar bloqueando requisições
+ * conforme documentado em CORREÇÃO_MATRÍCULA.md
+ */
+export const clearErrorCache = () => {
+  try {
+    // Limpar qualquer estado de erro armazenado
+    if (typeof window !== 'undefined' && window.localStorage) {
+      // Remover entradas relacionadas a erros de matrícula
+      Object.keys(localStorage).forEach(key => {
+        if (key.includes('error') || key.includes('enrollment') || key.includes('blocked')) {
+          localStorage.removeItem(key);
+        }
+      });
+    }
+    
+    // Se houver um Map ou Set para errorPaths (como mencionado no documento)
+    // @ts-ignore - variável global que pode existir em runtime
+    if (typeof errorPaths !== 'undefined' && (errorPaths instanceof Map || errorPaths instanceof Set)) {
+      // @ts-ignore
+      errorPaths.clear();
+    }
+    
+    console.log('Cache de erros limpo');
+  } catch (e) {
+    console.error('Erro ao limpar cache de erros:', e);
+  }
+};

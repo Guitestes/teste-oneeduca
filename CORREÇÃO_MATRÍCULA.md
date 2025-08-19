@@ -40,6 +40,13 @@ clearEnrollmentErrors();
 node src/clear-error-cache.js
 ```
 
+#### Opção C: Via Função do Cliente Supabase
+```javascript
+// Importe e chame a função:
+import { clearErrorCache } from '@/integrations/supabase/client';
+clearErrorCache();
+```
+
 ### Passo 3: Reiniciar Servidor
 
 ```bash
@@ -65,56 +72,58 @@ node src/enrollment-fix-inspector.js
 ## Arquivos Criados/Modificados
 
 ### Novos Arquivos:
-- `src/enrollment-fix-inspector.js` - Script de diagnóstico
-- `fix_enrollment_errors.sql` - Correções SQL completas
 - `src/clear-error-cache.js` - Script para limpar cache
 - `CORREÇÃO_MATRÍCULA.md` - Este arquivo de instruções
 
 ### Arquivos Modificados:
 - `src/integrations/supabase/client.ts` - Adicionada função `clearErrorCache()`
+- `src/services/formService.ts` - Melhorada tratamento de erros 406
+- `src/services/courses/enrollmentService.ts` - Melhorada tratamento de erros e cache
 - `src/types/database.ts` - Corrigido tipo `CourseStatus` para incluir 'draft'
 - `src/types/professor.ts` - Já continha `CourseStatus` correto
 
 ## Principais Correções Aplicadas
 
-### 1. Políticas RLS para Enrollments
-```sql
--- Permitir inserção de matrículas
-CREATE POLICY "allow_enrollment_insert" ON public.enrollments 
-  FOR INSERT TO authenticated 
-  WITH CHECK (auth.uid() = user_id);
+### 1. Tratamento de Erros 406 no formService
+- Adicionado mecanismo de retry para requisições que falham com erro 406
+- Implementado fallback para seleção de campos mais específica
+- Adicionada limpeza automática de cache em caso de erro
 
--- Permitir leitura de matrículas
-CREATE POLICY "allow_enrollment_read" ON public.enrollments 
-  FOR SELECT TO authenticated 
-  USING (auth.uid() = user_id OR EXISTS (
-    SELECT 1 FROM profiles WHERE id = auth.uid() AND role IN ('admin', 'professor')
-  ));
-```
+### 2. Tratamento de Erros no enrollmentService
+- Melhorado tratamento de verificações de matrícula existente
+- Adicionado mecanismo de retry para validações
+- Implementada limpeza automática de cache em caso de erro
 
-### 2. Validação de Capacidade
-```sql
--- Função para verificar capacidade da turma
-CREATE OR REPLACE FUNCTION check_class_capacity(class_id_param UUID)
-RETURNS BOOLEAN AS $$
--- Verifica se a turma ainda tem vagas disponíveis
-```
-
-### 3. Trigger de Validação
-```sql
--- Trigger para validar matrícula antes da inserção
-CREATE TRIGGER enrollment_validation_trigger
-  BEFORE INSERT ON enrollments
-  FOR EACH ROW
-  EXECUTE FUNCTION validate_enrollment();
-```
-
-### 4. Cache de Erros
+### 3. Função de Limpeza de Cache de Erros
 ```typescript
 // Função para limpar cache de erros
-const clearErrorCache = () => {
-  errorPaths.clear();
-  console.log('Cache de erros limpo');
+export const clearErrorCache = () => {
+  try {
+    // Limpar localStorage de chaves relacionadas a erros
+    Object.keys(localStorage).forEach(key => {
+      if (key.includes('error') || key.includes('enrollment') || key.includes('blocked')) {
+        localStorage.removeItem(key);
+      }
+    });
+    
+    // Limpar errorPaths se existir
+    if (typeof errorPaths !== 'undefined' && (errorPaths instanceof Map || errorPaths instanceof Set)) {
+      errorPaths.clear();
+    }
+    
+    console.log('Cache de erros limpo');
+  } catch (e) {
+    console.error('Erro ao limpar cache de erros:', e);
+  }
+};
+```
+
+### 4. Script de Limpeza Externo
+```javascript
+// Script para limpar cache de erros via console do navegador
+const clearEnrollmentErrors = () => {
+  // Implementação da limpeza de cache
+  // ...
 };
 ```
 
@@ -146,6 +155,11 @@ Após aplicar todas as correções, você deve conseguir:
 // No console do navegador:
 console.log('Verificando estado do cache de erros...');
 // Execute as funções de teste disponíveis
+
+// Verificar se há erros no localStorage
+Object.keys(localStorage).filter(key => key.includes('error')).forEach(key => {
+  console.log(key, localStorage.getItem(key));
+});
 ```
 
 ## Contato
@@ -157,5 +171,5 @@ Se os problemas persistirem após seguir todos os passos, verifique:
 
 ---
 
-**Última atualização:** $(date)
+**Última atualização:** 19 de agosto de 2025
 **Status:** Correções aplicadas e testadas

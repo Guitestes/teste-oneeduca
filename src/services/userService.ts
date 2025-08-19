@@ -168,15 +168,67 @@ export const userService = {
   },
 
   async setUserRoles(userId: string, isAdmin: boolean, isProfessor: boolean): Promise<void> {
-    const { error } = await supabase.rpc('set_user_roles', {
-      target_user_id: userId,
-      make_admin: isAdmin,
-      make_professor: isProfessor,
-    });
-
+    // Determinar o papel baseado nos parâmetros
+    const role = isAdmin ? 'admin' : (isProfessor ? 'professor' : 'student');
+    
+    // Atualizar diretamente na tabela profiles
+    const { error } = await supabase
+      .from('profiles')
+      .update({ role })
+      .eq('id', userId);
+    
     if (error) {
-      toast.error(`Falha ao atualizar papéis: ${error.message}`);
+      toast.error(`Falha ao atualizar papel: ${error.message}`);
       throw error;
     }
-  }
+    
+    // Gerenciar tabela professor_details
+    if (isProfessor || isAdmin) {
+      // Verificar se já existe um registro para este usuário
+      const { data: existingRecord } = await supabase
+        .from('professor_details')
+        .select('id')
+        .eq('user_id', userId)
+        .single();
+      
+      if (existingRecord) {
+        // Atualizar registro existente
+        const { error: updateError } = await supabase
+          .from('professor_details')
+          .update({
+            bio: 'Professor bio placeholder.',
+            specialization: 'Specialization placeholder.',
+            updated_at: new Date().toISOString()
+          })
+          .eq('user_id', userId);
+        
+        if (updateError) {
+          console.warn('Aviso: Não foi possível atualizar professor_details:', updateError);
+        }
+      } else {
+        // Criar novo registro
+        const { error: insertError } = await supabase
+          .from('professor_details')
+          .insert({
+            user_id: userId,
+            bio: 'Professor bio placeholder.',
+            specialization: 'Specialization placeholder.'
+          });
+        
+        if (insertError) {
+          console.warn('Aviso: Não foi possível criar professor_details:', insertError);
+        }
+      }
+    } else {
+      // Remover da tabela professor_details se não for professor nem admin
+      const { error: deleteError } = await supabase
+        .from('professor_details')
+        .delete()
+        .eq('user_id', userId);
+      
+      if (deleteError) {
+        console.warn('Aviso: Não foi possível remover de professor_details:', deleteError);
+      }
+    }
+  },
 };

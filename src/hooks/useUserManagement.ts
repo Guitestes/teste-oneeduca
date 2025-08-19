@@ -34,6 +34,19 @@ export function useUserManagement() {
       setIsLoading(true);
       console.log('Buscando usuários...');
       
+      // Debug: Verificar usuário atual e suas permissões
+      const { data: { user: currentUser } } = await supabase.auth.getUser();
+      console.log('Usuário atual:', currentUser?.email);
+      
+      if (currentUser) {
+        const { data: currentProfile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', currentUser.id)
+          .single();
+        console.log('Perfil atual:', currentProfile);
+      }
+      
       // Abordagem 1: Usar o serviço direto de perfis (mais confiável)
       try {
         console.log('Tentando buscar usuários com o serviço direto de perfis...');

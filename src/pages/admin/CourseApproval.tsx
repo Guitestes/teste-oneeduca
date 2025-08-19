@@ -50,7 +50,7 @@ const CourseApproval = () => {
         .from('courses')
         .select(`
           *,
-          modules_count:modules(count)
+          modules(count)
         `)
         .eq('status', 'pending')
         .order('created_at', { ascending: false });
@@ -70,8 +70,8 @@ const CourseApproval = () => {
         return {
           ...course,
           instructor: instructor || { name: 'Professor não encontrado', email: '', avatar_url: '' },
-          // `modules_count` vem como array com objeto { count }
-          modules_count: course.modules_count?.[0]?.count ?? 0,
+          // `modules` vem como array com objeto { count }
+          modules_count: course.modules?.[0]?.count ?? 0,
         };
       });
 

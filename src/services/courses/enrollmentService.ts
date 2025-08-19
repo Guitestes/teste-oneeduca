@@ -109,6 +109,7 @@ export const enrollClass = async (classId: string, userId: string): Promise<{ su
       return { success: false, message: 'Class ID or User ID is invalid.' };
     }
 
+    // Verificar se o usuário já está matriculado
     const { data: existing, error: checkError } = await supabase
       .from('enrollments')
       .select('id')
@@ -116,29 +117,69 @@ export const enrollClass = async (classId: string, userId: string): Promise<{ su
       .eq('class_id', classId)
       .maybeSingle();
 
-    if (checkError) throw checkError;
+    if (checkError) {
+      console.error('Erro ao verificar matrícula existente:', checkError);
+      // Tentar novamente em caso de erro de rede
+      const retryResult = await supabase
+        .from('enrollments')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('class_id', classId)
+        .limit(1);
+        
+      if (retryResult.error) throw retryResult.error;
+      if (retryResult.data && retryResult.data.length > 0) {
+        return { success: true, message: 'User is already enrolled in this class.', enrollment: retryResult.data[0] };
+      }
+    }
+    
     if (existing) {
       return { success: true, message: 'User is already enrolled in this class.', enrollment: existing };
     }
 
     try {
+      // Tentar matricular o usuário
       const { data, error } = await supabase
         .from('enrollments')
         .insert({ user_id: userId, class_id: classId, progress: 0, enrolled_at: new Date().toISOString() })
         .select()
         .single();
 
-      if (error) throw error;
+      if (error) {
+        console.error('Erro ao inserir matrícula:', error);
+        throw error;
+      }
 
       return { success: true, message: 'Enrolled successfully!', enrollment: data };
     } catch (insertError: any) {
+      // Tratar erros específicos
       if (insertError.code === '23505') {
         return { success: true, message: 'User is already enrolled in this class.' };
       }
+      
+      // Limpar cache de erros para evitar bloqueios futuros
+      if (typeof window !== 'undefined' && window.localStorage) {
+        Object.keys(localStorage).forEach(key => {
+          if (key.includes('error') || key.includes('enrollment')) {
+            localStorage.removeItem(key);
+          }
+        });
+      }
+      
       throw insertError;
     }
   } catch (error: any) {
     console.error('Error enrolling in class:', error);
+    
+    // Limpar cache de erros para evitar bloqueios futuros
+    if (typeof window !== 'undefined' && window.localStorage) {
+      Object.keys(localStorage).forEach(key => {
+        if (key.includes('error') || key.includes('enrollment')) {
+          localStorage.removeItem(key);
+        }
+      });
+    }
+    
     return { success: false, message: `Failed to enroll: ${error.message}` };
   }
 };

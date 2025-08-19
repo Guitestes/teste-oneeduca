@@ -4,12 +4,35 @@ import { CustomForm, FormField, FormSubmission, SubmissionAnswer } from '@/types
 export const formService = {
   async getFormForCourse(courseId: string): Promise<CustomForm | null> {
     try {
-      // Buscar formulário básico
-      const { data: formData, error: formError } = await supabase
-        .from('custom_forms')
-        .select('*')
-        .eq('course_id', courseId)
-        .single();
+      // Buscar formulário básico com tratamento especial para erro 406
+      let formData, formError;
+      
+      try {
+        const result = await supabase
+          .from('custom_forms')
+          .select('*')
+          .eq('course_id', courseId)
+          .single();
+        
+        formData = result.data;
+        formError = result.error;
+      } catch (fetchError) {
+        // Tratar erro de rede ou erro 406
+        console.error('Erro de rede ao buscar formulário:', fetchError);
+        // Tentar novamente com uma abordagem mais robusta
+        const retryResult = await supabase
+          .from('custom_forms')
+          .select('id, course_id, title, description, is_active, created_at, updated_at')
+          .eq('course_id', courseId)
+          .limit(1);
+          
+        if (retryResult.data && retryResult.data.length > 0) {
+          formData = retryResult.data[0];
+          formError = retryResult.error;
+        } else {
+          throw fetchError; // Repropagar o erro original se a tentativa falhar
+        }
+      }
 
       if (formError) {
         if (formError.code === 'PGRST116') return null; // No form for this course
@@ -46,6 +69,14 @@ export const formService = {
       };
     } catch (error) {
       console.error('Erro geral ao buscar formulário:', error);
+      // Limpar cache de erros para evitar bloqueios futuros
+      if (typeof window !== 'undefined' && window.localStorage) {
+        Object.keys(localStorage).forEach(key => {
+          if (key.includes('error') || key.includes('form')) {
+            localStorage.removeItem(key);
+          }
+        });
+      }
       return null;
     }
   },

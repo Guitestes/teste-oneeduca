@@ -417,7 +417,7 @@ const CoursePlayer = () => {
                       <Button variant="outline" size="sm" onClick={() => setShowDocumentForm(!showDocumentForm)}>
                         <Upload className="mr-2 h-4 w-4" />
                         {showDocumentForm ? 'Fechar Envio' : 'Enviar Trabalho'}
-                      </T>
+                      </Button>
                     </div>
                   </CardHeader>
                   <CardContent>
